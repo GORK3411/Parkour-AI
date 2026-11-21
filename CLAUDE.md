@@ -34,18 +34,24 @@ University group project (AI master's course, ESIB/USJ, 2026-2027). One world, a
 
 ## Map
 
-An `n × m` array; each cell value says what the cell is.
+Two `n × m` arrays in the config:
 
-| Value | Meaning |
+- `grid`: each cell value says what the cell is.
+- `heights`: the ground height of every cell (ignored for pits). Kept separate so that goal and slippery cells can have any height.
+
+| `grid` value | Meaning |
 |---|---|
 | `0` | Pit |
 | `-1` | Goal |
-| positive integer | Ground height |
+| `≥ 1` | Ground |
 | `0 < p < 1` | Slippery cell; a move onto it succeeds with probability `p` |
 
 ## Obstacles
 
-An `(n − 1) × (m − 1)` array; each value is the edge between two neighbouring cells of the map.
+Two arrays in the config, one per edge direction:
+
+- `h_edges`, `n × (m − 1)`: `h_edges[r][c]` is the edge between `(r, c)` and `(r, c + 1)`.
+- `v_edges`, `(n − 1) × m`: `v_edges[r][c]` is the edge between `(r, c)` and `(r + 1, c)`.
 
 | Value | Meaning |
 |---|---|
@@ -54,6 +60,13 @@ An `(n − 1) × (m − 1)` array; each value is the edge between two neighbouri
 | `2` | Bars |
 
 High walls are not stored: they appear between neighbouring cells of different heights.
+
+Example, 3×3 map with a low wall between `(0,0)` and `(0,1)` and bars between `(1,1)` and `(2,1)`:
+
+```json
+"h_edges": [[1, 0], [0, 0], [0, 0]],
+"v_edges": [[0, 0, 0], [0, 2, 0]]
+```
 
 ## Player stats
 
@@ -92,6 +105,16 @@ A **turn** is one walk, jump, drop or rest, **or** one chain of obstacles closed
 | End turn | Stop a chain of obstacles; only available mid-turn (after an obstacle) | 0 | Yes |
 
 Example (`jump_length = 2`): from height 3 down to height 2, the jump reaches `(3 − 2) + 2 = 3` cells and costs `2 × 3 − 1 = 5` stamina.
+
+Movement details (decided Nov 21, 2026):
+
+- **Jump:** a straight line in any of the **8 directions** (orthogonal and diagonal), over at least 2 cells. Distance = max(row gap, column gap).
+- **Jump blocking:** a jump is blocked by any cell in between that is **higher than the takeoff cell**, and by a **low wall or bars** on any crossed edge. Pits and lower cells in between do not block.
+  - Diagonal step (assumption, easy to change): no edge lies between diagonal cells, so a diagonal step is blocked only if **both** L-shaped routes around the corner cross a low wall or bars.
+- **Walk and drop:** not possible across an edge with a low wall or bars.
+- **Bars:** the bars are the edge between the current cell and the middle cell; the player lands 2 cells away in a straight line. The middle cell may be a pit or held by another player.
+- **High wall:** depends only on heights (`1 ≤ h_dst − h ≤ climb`).
+- Every move lands inside the map, not in a pit, not on a cell held by another player, and at most `max(1, safe_drop)` levels lower.
 
 ## Turn rules
 
@@ -153,7 +176,21 @@ start of turn → choose action
 
 # Code structure
 
-One shared rules module implements the movement rules once. Each lens only adds its own goal or terminal test, its own state and its own algorithms, so changing a value in the configuration changes every lens at once.
+One shared rules package, `rules/`, implements the movement rules once. Each lens only adds its own goal or terminal test, its own state and its own algorithms, so changing a value in the configuration changes every lens at once.
+
+`rules/__init__.py` re-exports everything, so lenses write `rules.apply(...)`. Imports go one way only: `actions → world → effects → moves`.
+
+| File | Contents |
+|---|---|
+| `rules/actions.py` | `Kind`, `Action` |
+| `rules/world.py` | `World` (`grid`, `heights`, `h_edges`, `v_edges`, `probs`), `load_config`, cell and edge helpers (`height`, `edge`, `neighbours`, `is_pit`, …) |
+| `rules/effects.py` | `stamina_cost`, `can_pay`, `apply`, `end_turn`, `at_goal` |
+| `rules/moves.py` | `legal_actions`, `must_end_turn`, one generator per action kind |
+| `rules/render.py` | `render` (the only file that imports matplotlib) |
+
+`World.probs` holds only the rule-wide failure probabilities (jump by distance, high wall at low stamina, chain penalty, where a failed jump lands), used by MDP / RL. Per-cell slippery probabilities stay in `grid`.
+
+Player stats live in `player.Player`, the per-move player state in `player.PlayerState` (`pos`, `stamina`, `chain`).
 
 ## Actions
 
@@ -193,8 +230,8 @@ The rules functions work on one player's state, `pstate` = (position, current st
 - **Goals:** a checkpoint is marked done, or the finish or MDP goal counted, only when the player is on the cell and not mid-turn, so `rules.at_goal(pstate, cell)` checks both.
 
 ```python
-rules.legal_actions(pstate, occupied, stats) -> list[Action]
-rules.apply(pstate, action, stats) -> pstate          # deterministic: Search, Game
+rules.legal_actions(pstate, occupied, stats, world) -> list[Action]
+rules.apply(pstate, action, stats, world) -> pstate   # deterministic: Search, Game
 rules.at_goal(pstate, cell) -> bool                   # on the cell and not in a chain
 mdp.transitions(state, action) -> list[(prob, state)] # wraps apply, adds failures
 env.step(action) -> (state, reward, done)             # RL: samples transitions
@@ -206,11 +243,11 @@ env.step(action) -> (state, reward, done)             # RL: samples transitions
 
 | Function | Search | Game | MDP | RL |
 |---|---|---|---|---|
-| **Shared rules (`rules.py`)** | | | | |
+| **Shared rules (`rules/`)** | | | | |
 | `load_config()` map, stats, probabilities | ✓ | ✓ | ✓ | ✓ |
-| `legal_actions(pstate, occupied)` | ✓ | ✓ | ✓ | ✓ |
-| `apply(pstate, action)` deterministic | ✓ | ✓ | ✓ inside | ✓ inside |
-| `stamina_cost(pstate, action)` | ✓ | ✓ | ✓ | ✓ |
+| `legal_actions(pstate, occupied, stats, world)` | ✓ | ✓ | ✓ | ✓ |
+| `apply(pstate, action, stats, world)` deterministic | ✓ | ✓ | ✓ inside | ✓ inside |
+| `stamina_cost(pstate, action, stats, world)` | ✓ | ✓ | ✓ | ✓ |
 | `end_turn(pstate)` +1 stamina (rest +2), reset chain | ✓ | ✓ | ✓ | ✓ |
 | `at_goal(pstate, cell)` on the cell and not in a chain | ✓ | ✓ | ✓ | ✓ |
 | `render(map, path or policy)` | ✓ | ✓ | ✓ | ✓ |
@@ -250,6 +287,7 @@ Do not invent values for these. Ask, or make them config parameters with a clear
 - [ ] Values: map size, `climb`, `max_stamina`, `jump_length` (≥ 2), `safe_drop`, number of checkpoints, number of runners and chasers per instance
 - [ ] Failure probabilities: slippery cells, jumps by distance, high wall at low stamina
 - [ ] What a failed high wall does
-- [ ] Jump direction (straight lines only?) and whether walls or higher cells in between block a jump
+- [x] Jump direction and blocking: 8 directions; higher cells and walls in between block (see Movement details)
+- [x] Obstacle storage: two arrays `h_edges` / `v_edges`; heights in a separate `heights` array
 - [ ] Game: number of rounds `N`, chaser stats
 - [ ] Search heuristics (two admissible by relaxation, one inadmissible)
