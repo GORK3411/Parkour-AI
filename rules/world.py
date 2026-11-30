@@ -45,7 +45,7 @@ def _players(config: dict, role: str) -> list[Player]:
     stats = config.get(role, [])
     if isinstance(stats, dict):
         stats = [stats]
-    return [Player(**s) for s in stats]
+    return [Player.from_dict(s) for s in stats]
 
 
 def load_config(path: str) -> tuple[World, list[Player], list[Player]]:

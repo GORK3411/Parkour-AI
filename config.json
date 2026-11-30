@@ -42,10 +42,10 @@
   },
 
   "runners": [
-    {"climb": 2, "max_stamina": 5, "jump_length": 2, "safe_drop": 2}
+    {"start": [0, 0], "stamina": 5, "climb": 2, "max_stamina": 5, "jump_length": 2, "safe_drop": 2}
   ],
 
   "chasers": [
-    {"climb": 2, "max_stamina": 5, "jump_length": 2, "safe_drop": 2}
+    {"start": [3, 0], "stamina": 5, "climb": 2, "max_stamina": 5, "jump_length": 2, "safe_drop": 2}
   ]
 }
