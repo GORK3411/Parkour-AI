@@ -4,9 +4,16 @@ from problems.search.node import Node
 from rules.actions import Action
 from rules.moves import legal_actions
 from problems.search.search_state import SearchState
-from rules.world import World
+from rules.world import World, is_goal_cell
 from rules.effects import at_goal,apply
 from player import Player, PlayerState, Pos
+
+
+def checkpoints_from_grid(world: World) -> list[Pos]:
+    """PLACEHOLDER until the group decides where checkpoints come from:
+    every goal cell (-1 in grid), in row-major order. Checkpoint i <-> bit i of SearchState.done."""
+    n, m = world.shape
+    return [(r, c) for r in range(n) for c in range(m) if is_goal_cell(world, (r, c))]
 
 
 class SearchProblem:

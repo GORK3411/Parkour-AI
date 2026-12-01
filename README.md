@@ -32,7 +32,10 @@ Run every script from the repository root, because the modules import each other
 | Drawing the map | `rules/render.py` | Not implemented (`render` raises `NotImplementedError`) |
 | Search lens state | `problems/search/search_state.py` | Done |
 | Search problem, fringes, graph search | `problems/search/` | Skeleton only |
-| Game, MDP, RL lenses, demo, experiments, tests | | Not started |
+| Search heuristics, admissibility and consistency checks | `problems/search/heuristics.py` | Done |
+| Heuristic comparison (A* with each heuristic vs UCS) | `compare_heuristics.py` | Done: `python compare_heuristics.py [--configs ...]` |
+| Search heuristic tests | `tests/test_search.py` | Done: `python -m pytest` |
+| Game, MDP, RL lenses, demo, experiments, other tests | | Not started |
 
 The rules have not been tested yet.
 
