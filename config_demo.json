@@ -1,0 +1,48 @@
+{
+  "_comment": "5x5 instance with 2 runners, the map shown in demo_tmp.html. ALL VALUES ARE PLACEHOLDERS (see 'Still to decide' in CLAUDE.md); climb, jump_length and safe_drop are not shown in demo_tmp.html and were set to the same values as config.json. Pits (0,3), (1,3), (3,1); goal (0,4); slippery (2,1) p=0.7 and (4,3) p=0.8; low walls (3,2)-(3,3) and (0,0)-(1,0); bars (1,2)-(1,3) and (1,3)-(1,4). grid: 0 pit | -1 goal | 0<p<1 slippery | >=1 ground. heights: ground height per cell (ignored for pits). h_edges[r][c]: edge (r,c)-(r,c+1). v_edges[r][c]: edge (r,c)-(r+1,c). Edge values: 0 nothing | 1 low wall | 2 bars.",
+
+  "grid": [
+    [1,   1, 1,   0, -1],
+    [1,   1, 1,   0,  1],
+    [1, 0.7, 1,   1,  1],
+    [1,   0, 1,   1,  1],
+    [1,   1, 1, 0.8,  1]
+  ],
+
+  "heights": [
+    [2, 2, 3, 0, 2],
+    [1, 2, 3, 0, 2],
+    [1, 1, 3, 3, 2],
+    [1, 0, 2, 2, 1],
+    [1, 1, 1, 2, 1]
+  ],
+
+  "h_edges": [
+    [0, 0, 0, 0],
+    [0, 0, 2, 2],
+    [0, 0, 0, 0],
+    [0, 0, 1, 0],
+    [0, 0, 0, 0]
+  ],
+
+  "v_edges": [
+    [1, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0]
+  ],
+
+  "probs": {
+    "_comment": "PLACEHOLDERS, used only by the MDP / RL lenses.",
+    "jump_fail_base": 0.1,
+    "jump_fail_per_cell": 0.05,
+    "high_wall_fail_low_stamina": 0.2,
+    "low_stamina_threshold": 2,
+    "chain_penalty": 0.1
+  },
+
+  "runners": [
+    {"start": [4, 0], "stamina": 8, "climb": 2, "max_stamina": 8, "jump_length": 2, "safe_drop": 2},
+    {"start": [0, 0], "stamina": 6, "climb": 2, "max_stamina": 6, "jump_length": 2, "safe_drop": 2}
+  ]
+}

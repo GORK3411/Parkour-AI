@@ -13,12 +13,26 @@ is the only contract between them.
 
 Common format (every lens returns the same structure):
     {
-      "world":   {...},   # drawn the same on every frame (map, heights, pits, goals, obstacles)
-      "lens":    "search" | "game" | "mdp",
-      "frames":  [ {"players": [{"id", "team", "pos", "stamina", "mid_turn"}], "label": str, ...} ],
+      "world": {                      # drawn the same on every frame
+        "rows", "cols",
+        "heights":   n x m ints,
+        "pits":      [[r, c], ...],
+        "goals":     [[r, c], ...],          # checkpoints / finish / MDP goal
+        "slippery":  [[r, c, p], ...],       # p = probability that a move onto the cell succeeds
+        "obstacles": [{"a": [r, c], "b": [r, c], "kind": "low_wall" | "bars"}, ...],
+      },
+      "lens":   "search" | "game" | "mdp",
+      "frames": [{
+        "players": [{"id", "name", "team", "pos", "stamina", "max_stamina", "chain"}],
+        "label":   "R1 · WALK → (4,1) | cost 1",
+        "action":  {"player": "R1", "kind": "WALK", "dest": [4, 1] or None},  # absent on frame 0
+        "cost":    path cost so far,
+        "done":    [[r, c], ...],            # search only: checkpoints done so far
+      }, ...],
       "stats":   {...},   # values for the whole run (algorithm, cost, nodes expanded, ...)
-      "overlay": {...},   # optional, lens-specific drawings (search path, V(s), pi(s))
+      "overlay": {...},   # optional, lens-specific drawings (V(s), pi(s))
     }
+The viewer draws each runner's path itself from the frames, so search needs no overlay.
 
 Example runs:
     python demo.py search --config config.json --algo ucs
@@ -32,6 +46,8 @@ import json
 import pathlib
 import sys
 import webbrowser
+
+import numpy as np
 
 import rules
 from problems.search.fringes import (
@@ -69,6 +85,28 @@ EVALS = ["distance"]
 # =============================================================================
 # Common format helpers
 # =============================================================================
+# Edge value in h_edges / v_edges -> obstacle name read by the viewer (0 = nothing, not drawn).
+EDGE_KINDS = {rules.world.LOW_WALL: "low_wall", rules.world.BARS: "bars"}
+
+
+def cell(pos) -> list[int]:
+    """A position as a JSON list of plain ints (numpy ints are not JSON)."""
+    return [int(pos[0]), int(pos[1])]
+
+
+def obstacles_to_list(world: rules.World) -> list[dict]:
+    """Every low wall and bars as an edge between two cells, read from h_edges and v_edges.
+    h_edges[r][c] is the edge (r,c)-(r,c+1); v_edges[r][c] is the edge (r,c)-(r+1,c)."""
+    obstacles = []
+    for (r, c), value in np.ndenumerate(world.h_edges):
+        if value in EDGE_KINDS:
+            obstacles.append({"a": [r, c], "b": [r, c + 1], "kind": EDGE_KINDS[value]})
+    for (r, c), value in np.ndenumerate(world.v_edges):
+        if value in EDGE_KINDS:
+            obstacles.append({"a": [r, c], "b": [r + 1, c], "kind": EDGE_KINDS[value]})
+    return obstacles
+
+
 def world_to_dict(world: rules.World) -> dict:
     """The map in drawable form: everything the viewer needs, drawn the same on every frame.
     Plain lists and ints only, so json.dumps works (numpy arrays are not JSON)."""
@@ -77,44 +115,57 @@ def world_to_dict(world: rules.World) -> dict:
     return {
         "rows": n,
         "cols": m,
-        "grid": world.grid.tolist(),
         "heights": world.heights.tolist(),
-        "h_edges": world.h_edges.tolist(),
-        "v_edges": world.v_edges.tolist(),
-        "pits": [list(cell) for cell in cells if rules.is_pit(world, cell)],
-        "goals": [list(cell) for cell in cells if rules.is_goal_cell(world, cell)],
-        "slippery": [list(cell) for cell in cells if rules.is_slippery(world, cell)],
+        "pits": [cell(c) for c in cells if rules.is_pit(world, c)],
+        "goals": [cell(c) for c in cells if rules.is_goal_cell(world, c)],
+        "slippery": [cell(c) + [rules.slip_success_prob(world, c)]
+                     for c in cells if rules.is_slippery(world, c)],
+        "obstacles": obstacles_to_list(world),
     }
 
 
-def player_to_dict(pid: int, team: str, pstate) -> dict:
-    """One player in drawable form."""
+def player_name(team: str, index: int) -> str:
+    """Short name shown on the map: R1, R2, ... for runners, C1, C2, ... for chasers."""
+    return f"{team[0].upper()}{index + 1}"
+
+
+def player_to_dict(pid: int, team: str, index: int, pstate, stats) -> dict:
+    """One player in drawable form.
+    pid: unique over all players (sets the colour); index: position inside its team (sets the name)."""
     return {
         "id": pid,
+        "name": player_name(team, index),
         "team": team,
-        "pos": list(pstate.pos),
-        "stamina": pstate.stamina,
-        "mid_turn": pstate.mid_turn,
+        "pos": cell(pstate.pos),
+        "stamina": int(pstate.stamina),
+        "max_stamina": int(stats.max_stamina),
+        "chain": int(pstate.chain),        # 0 = not mid-turn
     }
 
 
-def action_to_str(action: rules.Action) -> str:
-    """E.g. 'WALK -> (2,1)' or 'REST'."""
-    name = action.kind.name
-    if action.dest is None:
-        return name
-    return f"{name} -> ({action.dest[0]},{action.dest[1]})"
+def action_to_dict(player: str, action: rules.Action) -> dict:
+    """The action of a frame, e.g. {"player": "R1", "kind": "WALK", "dest": [2, 1]}."""
+    return {"player": player, "kind": action.kind.name,
+            "dest": None if action.dest is None else cell(action.dest)}
+
+
+def action_label(player: str, action: rules.Action) -> str:
+    """E.g. 'R1 · WALK → (2,1)' or 'R1 · REST'."""
+    label = f"{player} · {action.kind.name}"
+    if action.dest is not None:
+        label += f" → ({action.dest[0]},{action.dest[1]})"
+    return label
 
 
 # =============================================================================
 # Search lens
 # =============================================================================
-def search_players(state: SearchState) -> list[dict]:
+def search_players(state: SearchState, stats: list) -> list[dict]:
     """Every runner of a search state, in drawable form."""
-    return [player_to_dict(r, "runner", p) for r, p in enumerate(state.runners)]
+    return [player_to_dict(r, "runner", r, p, stats[r]) for r, p in enumerate(state.runners)]
 
 
-def path_to_frames(node, checkpoints) -> list[dict]:
+def path_to_frames(node, checkpoints, stats: list) -> list[dict]:
     """Follow the parents back from the goal node, then reverse (start -> goal).
     n actions give n + 1 frames; frame i shows the action that led to it."""
     path = []
@@ -125,14 +176,17 @@ def path_to_frames(node, checkpoints) -> list[dict]:
 
     frames = []
     for i, n in enumerate(path):
+        frame = {"players": search_players(n.state, stats), "cost": n.g,
+                 "done": [cell(c) for k, c in enumerate(checkpoints) if n.state.is_done(k)]}
         if n.action is None:
-            label = f"Start | cost {n.g}"
+            frame["label"] = f"Start | cost {n.g}"
         else:
-            mover = path[i - 1].state.acting          # the runner who did this action
-            label = f"Step {i}: runner {mover} {action_to_str(n.action)} | cost {n.g}"
-        done = [list(c) for k, c in enumerate(checkpoints) if n.state.is_done(k)]
-        frames.append({"players": search_players(n.state), "label": label,
-                       "acting": n.state.acting, "done": done})
+            # The runner who did this action is the one acting in the PARENT state
+            # (after a turn-ending action, n.state.acting is already the next runner).
+            mover = player_name("runner", path[i - 1].state.acting)
+            frame["label"] = f"{action_label(mover, n.action)} | cost {n.g}"
+            frame["action"] = action_to_dict(mover, n.action)
+        frames.append(frame)
     return frames
 
 
@@ -150,17 +204,15 @@ def run_search(params: dict) -> dict:
     if params["algo"] in ("greedy", "astar"):
         stats["heuristic"] = params["heuristic"]
 
-    data = {"world": world_to_dict(world), "lens": "search", "stats": stats,
-            "checkpoints": [list(c) for c in checkpoints]}
+    world_dict = world_to_dict(world)
+    world_dict["goals"] = [cell(c) for c in checkpoints]   # checkpoint i <-> bit i of state.done
+    data = {"world": world_dict, "lens": "search", "stats": stats}
     if node is None:                                   # no solution: the viewer says so
         data["frames"] = []
         return data
 
     stats["cost"] = node.g
-    data["frames"] = path_to_frames(node, checkpoints)
-    # Overlay: the cells visited, in order, per runner (drawn as a line on the map).
-    data["overlay"] = {"path": {str(r): [f["players"][r]["pos"] for f in data["frames"]]
-                                for r in range(len(runners))}}
+    data["frames"] = path_to_frames(node, checkpoints, runners)
     return data
 
 
@@ -194,7 +246,8 @@ def write_and_open(data: dict, out: str = "demo.html", open_browser: bool = True
     html = TEMPLATE.read_text(encoding="utf-8")
     if PLACEHOLDER not in html:
         sys.exit(f"{TEMPLATE.name} has no {PLACEHOLDER} placeholder")
-    html = html.replace(PLACEHOLDER, json.dumps(data))
+    # "</" is escaped so no string in the data can close the <script> tag early.
+    html = html.replace(PLACEHOLDER, json.dumps(data).replace("</", "<\\/"))
 
     path = pathlib.Path(out)
     path.write_text(html, encoding="utf-8")

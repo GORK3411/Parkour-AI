@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ParkourAI · viewer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+  :root {
+    --ink: #0a0a0a; --ink-2: #3a3a3a; --muted: #6b6b6b; --line: #d9d9d6;
+    --paper: #ffffff; --paper-2: #f4f4f2; --red: #e10600; --red-deep: #b00500; --red-tint: #fde8e7;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { font-family: Inter, system-ui, sans-serif; color: var(--ink); background: var(--paper-2);
+         display: grid; grid-template-columns: 1fr 340px; min-height: 560px; }
+  .mono { font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; }
+  .stage { position: relative; padding: 24px 28px 22px; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .title { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+  .title h1 { font-family: "Space Grotesk", Inter, sans-serif; font-weight: 700; font-size: 40px; line-height: .95; letter-spacing: -.03em; margin: 0; }
+  .title h1 em { font-style: normal; color: var(--red); }
+  .title .sub { font-size: 12px; color: var(--muted); padding-bottom: 4px; }
+  .chips { margin-left: auto; display: flex; gap: 6px; padding-bottom: 4px; flex-wrap: wrap; }
+  .chip { background: var(--paper); border: 1px solid var(--line); border-radius: 999px; padding: 5px 11px; font-size: 12px; }
+  .chip b { font-weight: 600; }
+  .board { flex: 1; min-height: 0; position: relative; }
+  .board svg { position: absolute; inset: 0; width: 100%; height: 100%; transition: opacity .15s; }
+  .board svg.turning { opacity: .15; }
+  .rot { position: absolute; right: 0; top: 10px; z-index: 2; display: flex; align-items: center; gap: 4px; background: var(--paper);
+         border: 1px solid var(--line); border-radius: 999px; padding: 4px; }
+  .rot button { width: 32px; height: 32px; border-radius: 50%; border: 0; background: transparent; color: var(--ink); font-size: 17px; cursor: pointer; }
+  .rot button:hover { background: var(--ink); color: var(--paper); }
+  .rot span { font-size: 11px; min-width: 34px; text-align: center; color: var(--muted); }
+  .nosol { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; pointer-events: none; }
+  .nosol div { background: var(--ink); color: var(--paper); padding: 14px 22px; border-radius: 999px; font-size: 15px; }
+  .nosol b { color: var(--red); }
+  .ctrl { align-self: center; display: flex; align-items: center; gap: 12px; background: var(--ink); color: var(--paper);
+          border-radius: 999px; padding: 8px 10px; width: min(680px, 100%); }
+  .ctrl button { width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--paper); color: var(--ink);
+                 font-size: 17px; cursor: pointer; flex: none; display: grid; place-items: center; }
+  .ctrl button:hover:not(:disabled) { background: var(--red); color: var(--paper); }
+  .ctrl button:disabled { opacity: .35; cursor: default; }
+  .ctrl button.play { background: transparent; color: var(--paper); border: 1.5px solid #555; width: 34px; height: 34px; font-size: 12px; }
+  .ctrl .lbl { font-size: 12px; width: 210px; color: #d0d0cc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  input[type=range] { -webkit-appearance: none; appearance: none; flex: 1; min-width: 80px; height: 4px; border-radius: 2px; margin: 0; cursor: pointer; outline: none;
+         background: linear-gradient(to right, var(--red) var(--pct, 0%), #3a3a3a var(--pct, 0%)); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: var(--paper); border: 4px solid var(--red); }
+  input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: var(--paper); border: 4px solid var(--red); }
+  aside { background: var(--paper); border-left: 1px solid var(--line); padding: 24px; display: flex; flex-direction: column; gap: 18px; overflow: auto; }
+  .big { font-family: "Space Grotesk", Inter, sans-serif; font-weight: 700; font-size: 84px; line-height: .85; letter-spacing: -.04em; }
+  .big span { font-size: 22px; color: var(--muted); letter-spacing: 0; font-weight: 500; }
+  .kind { font-family: "Space Grotesk", Inter, sans-serif; font-size: 24px; font-weight: 700; margin-top: 10px; }
+  .kind.obs { color: var(--red); }
+  .who { font-size: 13px; margin-top: 2px; }
+  .note { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .eb { font-size: 10px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+  .pcard { display: grid; grid-template-columns: 26px 1fr auto; gap: 2px 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px; }
+  .av { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 9px; font-weight: 700; grid-row: span 2; }
+  .sb { grid-column: 2 / 4; height: 4px; background: var(--paper-2); border-radius: 2px; overflow: hidden; }
+  .sb div { height: 100%; background: var(--ink); }
+  .leg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; font-size: 12px; }
+  .leg div { display: flex; align-items: center; gap: 8px; }
+  .keys { font-size: 11px; color: var(--muted); margin-top: auto; }
+  .keys kbd { font-family: "JetBrains Mono", monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="title">
+    <h1>Parkour<em>AI</em></h1>
+    <div class="sub" id="sub"></div>
+    <div class="chips mono" id="chips"></div>
+  </div>
+  <div class="board"><div class="rot"><button id="rotl" aria-label="Rotate left" title="Rotate left (Q)">⟲</button><span class="mono" id="rotv">0°</span><button id="rotr" aria-label="Rotate right" title="Rotate right (E)">⟳</button></div><svg id="svg" preserveAspectRatio="xMidYMid meet"></svg><div class="nosol" id="nosol"><div></div></div></div>
+  <div class="ctrl">
+    <button id="prev" aria-label="Previous move" title="Previous (←)">←</button>
+    <button id="play" class="play" aria-label="Play" title="Play / pause (space)">▶</button>
+    <input type="range" id="slider" min="0" value="0" aria-label="Frame">
+    <span class="lbl mono" id="lbl"></span>
+    <button id="next" aria-label="Next move" title="Next (→)">→</button>
+  </div>
+</div>
+<aside>
+  <div>
+    <div class="eb">Step</div>
+    <div class="big" id="bigi"></div>
+    <div class="kind" id="kind"></div>
+    <div class="who mono" id="who"></div>
+    <div class="note" id="note"></div>
+  </div>
+  <div><div class="eb">Players</div><div id="plist"></div></div>
+  <div id="cpbox" style="display:none"><div class="eb">Checkpoints</div><div id="cplist"></div></div>
+  <div>
+    <div class="eb">Legend</div>
+    <div class="leg" id="leg">
+      <div><svg width="22" height="16"><path d="M11 2L21 8L11 14L1 8Z" fill="#0a0a0a"/></svg>Pitfall</div>
+      <div><svg width="22" height="16"><path d="M11 6L21 11L11 16L1 11Z" fill="#fde8e7" stroke="#e10600"/><path d="M11 11V0l7 3-7 3" fill="#e10600" stroke="#e10600"/></svg>Goal (to do)</div>
+      <div><svg width="22" height="16"><path d="M11 6L21 11L11 16L1 11Z" fill="#fde8e7" stroke="#e10600"/><path d="M11 11V0l7 3-7 3" fill="#0a0a0a" stroke="#0a0a0a"/></svg>Goal (done)</div>
+      <div><svg width="22" height="16"><path d="M3 12L19 4V8L3 16Z" fill="#0a0a0a"/></svg>Low wall</div>
+      <div><svg width="22" height="16"><path d="M4 15V4M18 15V4M4 4H18" stroke="#0a0a0a" stroke-width="3.6" stroke-linecap="round"/><path d="M4 15V4M18 15V4M4 4H18" stroke="#e9e9e6" stroke-width="1.6" stroke-linecap="round"/><circle cx="4" cy="4" r="2.6" fill="#e10600"/><circle cx="18" cy="4" r="2.6" fill="#e10600"/></svg>Bars</div>
+      <div><svg width="22" height="16"><path d="M11 2L21 8L11 14L1 8Z" fill="#e6e6e3" stroke="#0a0a0a" stroke-width=".8"/><path d="M6 8H11M11 6H16M9 10H14" stroke="#3a3a3a" stroke-dasharray="2 1.5"/></svg>Slippery (p tag)</div>
+      <div><svg width="22" height="16"><path d="M2 14V7L7 4L12 7V14Z" fill="#bdbdb8" stroke="#0a0a0a" stroke-width=".8"/><path d="M12 14V3L16 1L20 3V14Z" fill="#8f8f8a" stroke="#0a0a0a" stroke-width=".8"/></svg>Height</div>
+      <!-- one entry per player, added by the script -->
+    </div>
+  </div>
+  <div class="keys"><kbd>←</kbd> <kbd>→</kbd> step · <kbd>space</kbd> play · <kbd>Home</kbd> <kbd>End</kbd> first / last · <kbd>Q</kbd> <kbd>E</kbd> rotate</div>
+</aside>
+
+<script>
+const DATA = __FRAMES__; // demo.py replaces this with the run's JSON
+
+/* ---------- world ---------- */
+const W = DATA.world;
+const ROWS = W.rows, COLS = W.cols;
+const key = (r, c) => r + "," + c;
+const PITS = new Set((W.pits || []).map(p => key(p[0], p[1])));
+const HEIGHT = (r, c) => (PITS.has(key(r, c)) ? 0 : W.heights[r][c]);
+const SLIP = new Map((W.slippery || []).map(([r, c, p]) => [key(r, c), p]));
+// goal cells: the search checkpoints, the game finish or the MDP goal ("goal" = a single one)
+const GOALS = W.goals || (W.goal ? [W.goal] : []);
+const GOAL_SET = new Set(GOALS.map(g => key(g[0], g[1])));
+const goalName = k => (GOALS.length > 1 ? "CP" + (k + 1) : "GOAL");
+const EDGES = W.obstacles || [];
+const MAXH = Math.max(1, ...W.heights.flatMap((row, r) => row.filter((h, c) => !PITS.has(key(r, c)))));
+
+/* ---------- frames ---------- */
+const FRAMES = DATA.frames || [];
+const N = Math.max(0, FRAMES.length - 1);
+const OBST = ["LOW_WALL", "BARS", "HIGH_WALL"];
+const NOTE = {
+  START: "Initial state", WALK: "1 cell · ends turn", DROP: "2+ levels down · ends turn",
+  JUMP: "Several cells · ends turn", REST: "Recover stamina · ends turn",
+  LOW_WALL: "Obstacle · can chain", BARS: "2 cells over a gap · can chain",
+  HIGH_WALL: "Climb · can chain", END_TURN: "Closes the obstacle chain"
+};
+const pname = p => p.name || "R" + (p.id + 1);
+// action of a frame: the frame's "action" field if present, else read from the label ("R1 · WALK → (4,1) | cost 1")
+function actionOf(f, i) {
+  if (f.action) return f.action;
+  if (i === 0) return { kind: "START" };
+  const m = /^(\S+)\s*·\s*([A-Z_]+)(?:\s*→\s*\((\d+),\s*(\d+)\))?/.exec(f.label || "");
+  return m ? { player: m[1], kind: m[2], dest: m[3] ? [+m[3], +m[4]] : null } : { kind: (f.label || "").split("|")[0].trim() };
+}
+const costOf = f => f.cost ?? (/cost\s+([\d.]+)/.exec(f.label || "") || [])[1];
+
+/* ---------- player colours: up to 4 runners ---------- */
+const PSTYLE = [
+  { fill: "#e10600", text: "#fff", stroke: "#fff" },
+  { fill: "#0a0a0a", text: "#fff", stroke: "#fff" },
+  { fill: "#fff", text: "#e10600", stroke: "#e10600" },
+  { fill: "#fff", text: "#0a0a0a", stroke: "#0a0a0a" }
+];
+const pstyle = id => PSTYLE[id % PSTYLE.length];
+
+/* ---------- isometric geometry ---------- */
+const HW = 62, HH = 31, Z = 25;
+// rotation: ROT quarter turns. Logical (row, col) points are turned into view (row, col) points, then projected.
+let ROT = 0;
+const VROWS = () => (ROT % 2 ? COLS : ROWS), VCOLS = () => (ROT % 2 ? ROWS : COLS);
+const toView = (r, c) => [[r, c], [c, ROWS - r], [ROWS - r, COLS - c], [COLS - c, r]][ROT];
+const cellOf = (vr, vc) => [[vr, vc], [ROWS - 1 - vc, vr], [ROWS - 1 - vr, COLS - 1 - vc], [vc, COLS - 1 - vr]][ROT]; // view cell -> logical cell
+const oy = MAXH * Z + 90;
+const VW = (ROWS + COLS) * HW + 60, VH = (ROWS + COLS) * HH + MAXH * Z + 120;
+const viso = (vr, vc, z) => [VROWS() * HW + 30 + (vc - vr) * HW, oy + (vc + vr) * HH - z * Z];
+const iso = (r, c, z) => viso(...toView(r, c), z);
+const pt = a => a[0].toFixed(1) + "," + a[1].toFixed(1);
+const poly = (pts, attrs) => `<polygon points="${pts.map(pt).join(" ")}" ${attrs}/>`;
+const inside = (r, c) => r >= 0 && c >= 0 && r < ROWS && c < COLS;
+// a pit is drawn as a black hole at the level of its lowest non-pit neighbour, so tall blocks don't hide it
+const pitLevel = (r, c) => {
+  const n = [[r - 1, c], [r + 1, c], [r, c - 1], [r, c + 1]].filter(([a, b]) => inside(a, b) && HEIGHT(a, b) > 0).map(([a, b]) => HEIGHT(a, b));
+  return n.length ? Math.min(...n) : 1;
+};
+const LEVEL = (r, c) => HEIGHT(r, c) || pitLevel(r, c);
+const TOP = h => { const t = Math.round(255 - 40 * (h - 1) / Math.max(1, MAXH - 1)); return `rgb(${t},${t},${t - 4})`; };
+
+// bars: a single bar on two posts, standing on the shared edge, on the side of the higher cell
+const BAR_Z = 1.4;                     // bar height above the cell it stands on, in levels
+const JUMP_Z = .8;                     // top of a jump's arc above the higher of its two cells, in levels
+
+/* ---------- static world layer ---------- */
+function drawWorld() {
+  let s = "";
+  const badges = [];
+  const cells = [];
+  for (let vr = 0; vr < VROWS(); vr++) for (let vc = 0; vc < VCOLS(); vc++) cells.push([vr, vc]);
+  cells.sort((a, b) => (a[0] + a[1]) - (b[0] + b[1]) || a[0] - b[0]);
+  const stroke = 'stroke="#0a0a0a" stroke-width="1" stroke-linejoin="round"';
+  cells.forEach(([vr, vc]) => {
+    const [r, c] = cellOf(vr, vc);
+    const h = LEVEL(r, c), pit = HEIGHT(r, c) === 0;
+    const n = viso(vr, vc, h), e = viso(vr, vc + 1, h), so = viso(vr + 1, vc + 1, h), w = viso(vr + 1, vc, h);
+    s += poly([w, so, viso(vr + 1, vc + 1, 0), viso(vr + 1, vc, 0)], `fill="#bdbdb8" ${stroke}`);
+    s += poly([so, e, viso(vr, vc + 1, 0), viso(vr + 1, vc + 1, 0)], `fill="#8f8f8a" ${stroke}`);
+    for (let k = 1; k < h; k++) s += `<polyline points="${pt(viso(vr + 1, vc, k))} ${pt(viso(vr + 1, vc + 1, k))} ${pt(viso(vr, vc + 1, k))}" fill="none" stroke="#0a0a0a" stroke-width=".5" opacity=".35"/>`;
+    if (pit) {
+      s += poly([n, e, so, w], `fill="#0a0a0a" ${stroke}`);
+      s += poly([viso(vr + .18, vc + .18, h), viso(vr + .18, vc + .82, h), viso(vr + .82, vc + .82, h), viso(vr + .82, vc + .18, h)], 'fill="none" stroke="#e10600" stroke-width="1.2" stroke-dasharray="3 3"');
+      const m = viso(vr + .5, vc + .5, h);
+      s += `<text x="${m[0]}" y="${m[1] + 3.5}" text-anchor="middle" font-size="9" font-weight="700" letter-spacing="1.2" fill="#ff2d20">PIT</text>`;
+      return;
+    }
+    const goal = GOAL_SET.has(key(r, c));
+    s += poly([n, e, so, w], `fill="${goal ? "#fde8e7" : TOP(h)}" ${goal ? 'stroke="#e10600" stroke-width="2"' : stroke}`);
+    const p = SLIP.get(key(r, c));
+    if (p !== undefined) {
+      [.32, .5, .68].forEach((rr, j) => {
+        const a = viso(vr + rr, vc + .18 + j * .06, h), b = viso(vr + rr, vc + .7 + j * .06, h);
+        s += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#3a3a3a" stroke-width="1.4" stroke-dasharray="7 4" stroke-linecap="round"/>`;
+      });
+      const tip = `Slippery cell (${r},${c}): a move onto it succeeds with p = ${p} (${Math.round((1 - p) * 100)}% chance to slip)`;
+      s += poly([viso(vr, vc, h), viso(vr, vc + 1, h), viso(vr + 1, vc + 1, h), viso(vr + 1, vc, h)], 'fill="transparent"').replace("/>", `><title>${tip}</title></polygon>`);
+      // a tag on a stick above the cell, drawn last so blocks in front never hide it
+      const base = viso(vr + .5, vc + .5, h), y = base[1] - 62, txt = String(p);
+      const w = 30 + txt.length * 8.2;
+      badges.push(`<g><title>${tip}</title>
+        <line x1="${base[0]}" y1="${base[1]}" x2="${base[0]}" y2="${y + 11}" stroke="#0a0a0a" stroke-width="1.5" stroke-dasharray="2 2"/>
+        <circle cx="${base[0]}" cy="${base[1]}" r="2.5" fill="#0a0a0a"/>
+        <rect x="${base[0] - w / 2}" y="${y - 11}" width="${w}" height="22" rx="11" fill="#fff" stroke="#0a0a0a" stroke-width="1.5"/>
+        <path d="M${base[0] - w / 2 + 11} ${y - 11}h11v22h-11a11 11 0 0 1 0 -22z" fill="#0a0a0a"/>
+        <text x="${base[0] - w / 2 + 15}" y="${y + 4}" text-anchor="middle" font-size="11" font-weight="700" font-style="italic" font-family="Georgia, serif" fill="#fff">p</text>
+        <text x="${base[0] - w / 2 + 26}" y="${y + 4.5}" font-size="12.5" font-weight="700" font-family="JetBrains Mono, monospace" fill="#0a0a0a">${txt}</text></g>`);
+    }
+    const hl = viso(vr + .82, vc + .18, h);
+    s += `<text x="${hl[0]}" y="${hl[1] + 4}" text-anchor="middle" font-size="10" font-weight="600" font-family="JetBrains Mono, monospace" fill="#3a3a3a">${h}</text>`;
+    // the goal flag is drawn per frame (see flags()), since it turns black once the checkpoint is done
+  });
+  // low walls on the edge between two cells
+  EDGES.filter(e => e.kind === "low_wall").forEach(e => {
+    const [r1, c1] = e.a, [r2, c2] = e.b, h = Math.max(LEVEL(r1, c1), LEVEL(r2, c2)), t = .45;
+    const [a, b] = r1 === r2 ? [[r1, Math.max(c1, c2)], [r1 + 1, Math.max(c1, c2)]] : [[Math.max(r1, r2), c1], [Math.max(r1, r2), c1 + 1]];
+    s += poly([iso(a[0], a[1], h), iso(b[0], b[1], h), iso(b[0], b[1], h + t), iso(a[0], a[1], h + t)], 'fill="#0a0a0a"');
+  });
+  // bars: like a hurdle on the edge, on the higher cell's side
+  EDGES.filter(e => e.kind === "bars").forEach(e => {
+    const [hi, lo] = HEIGHT(...e.a) >= HEIGHT(...e.b) ? [e.a, e.b] : [e.b, e.a];
+    const h = LEVEL(...hi);
+    // the shared edge, as two corner points in (row, col) space
+    const sameRow = hi[0] === lo[0];
+    const c1 = sameRow ? [hi[0], Math.max(hi[1], lo[1])] : [Math.max(hi[0], lo[0]), hi[1]];
+    const c2 = sameRow ? [hi[0] + 1, c1[1]] : [c1[0], hi[1] + 1];
+    // pull the posts slightly inside the higher cell
+    const mid = [(c1[0] + c2[0]) / 2, (c1[1] + c2[1]) / 2], cen = [hi[0] + .5, hi[1] + .5];
+    const inset = [(cen[0] - mid[0]) * .24, (cen[1] - mid[1]) * .24];
+    const at = (t, z) => iso(c1[0] + (c2[0] - c1[0]) * t + inset[0], c1[1] + (c2[1] - c1[1]) * t + inset[1], z);
+    const tube = (a, b) => `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#0a0a0a" stroke-width="8" stroke-linecap="round"/>` +
+                           `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#e9e9e6" stroke-width="5" stroke-linecap="round"/>`;
+    const posts = [.15, .85].map(t => [at(t, h), at(t, h + BAR_Z)]);
+    posts.forEach(([base]) => s += `<ellipse cx="${base[0]}" cy="${base[1]}" rx="6" ry="3" fill="#0a0a0a" opacity=".3"/>`);
+    posts.forEach(([base, top]) => s += tube(base, top));
+    s += tube(posts[0][1], posts[1][1]);
+    posts.forEach(([, top]) => s += `<circle cx="${top[0]}" cy="${top[1]}" r="6" fill="#e10600" stroke="#0a0a0a" stroke-width="1.2"/><circle cx="${top[0]}" cy="${top[1] - 1}" r="2" fill="#0a0a0a"/>`);
+  });
+  TAGS = badges.join("");
+  return s;
+}
+let TAGS = "";
+let BASE = drawWorld();
+
+/* ---------- per-frame layer ---------- */
+const PIDS = FRAMES.length ? FRAMES[0].players.map(p => p.id) : [];
+const posOf = (i, pid) => (FRAMES[i].players.find(p => p.id === pid) || {}).pos;
+// checkpoints done in a frame (search lens), as a set of cell keys
+const doneOf = i => new Set(((FRAMES[i] || {}).done || []).map(c => key(c[0], c[1])));
+// a runner's path from frame 0 to frame `upto`; bars and jumps are drawn as arcs
+function trail(pid, upto) {
+  const out = [];
+  let prev = null;
+  for (let i = 0; i <= upto; i++) {
+    const p = posOf(i, pid);
+    if (!p || (prev && prev[0] === p[0] && prev[1] === p[1])) continue;
+    const kind = actionOf(FRAMES[i], i).kind;
+    if (prev && (kind === "BARS" || kind === "JUMP")) {
+      // swing over the bars / jump: an arc from one cell to the other
+      const z0 = LEVEL(...prev), z1 = LEVEL(...p), top = Math.max(z0, z1) + (kind === "BARS" ? BAR_Z : JUMP_Z);
+      for (let k = 1; k < 12; k++) {
+        const u = k / 12, zl = z0 + (z1 - z0) * u;
+        out.push(iso(prev[0] + (p[0] - prev[0]) * u + .5, prev[1] + (p[1] - prev[1]) * u + .5, zl + (top - zl) * Math.sin(Math.PI * u)));
+      }
+    }
+    out.push(iso(p[0] + .5, p[1] + .5, LEVEL(...p) + .05));
+    prev = p;
+  }
+  return out.map(pt).join(" ");
+}
+// a flag on every goal cell: red while to do, black with a tick once done
+function flags(done) {
+  return GOALS.map((g, k) => {
+    const [r, c] = g, b = iso(r + .5, c + .5, LEVEL(r, c)), ok = done.has(key(r, c));
+    return `<line x1="${b[0]}" y1="${b[1]}" x2="${b[0]}" y2="${b[1] - 58}" stroke="#0a0a0a" stroke-width="2"/>` +
+      `<path d="M${b[0]} ${b[1] - 58}l24 9-24 9z" fill="${ok ? "#0a0a0a" : "#e10600"}"/>` +
+      `<text x="${b[0] + 6}" y="${b[1] - 64}" font-size="10" font-weight="700" letter-spacing="1.5" fill="${ok ? "#0a0a0a" : "#b00500"}">${ok ? "✓ " : ""}${goalName(k)}</text>`;
+  }).join("");
+}
+
+const $ = id => document.getElementById(id);
+const svg = $("svg");
+svg.setAttribute("viewBox", `0 0 ${VW} ${VH}`);
+const pad2 = n => String(n).padStart(2, "0");
+
+/* header */
+const st = DATA.stats || {};
+$("sub").innerHTML = `${(DATA.lens || "search").replace(/^./, c => c.toUpperCase())} lens<br>frame viewer`;
+const chip = (html) => `<span class="chip">${html}</span>`;
+$("chips").innerHTML = [
+  st.algo && chip(`<b>${st.algo}</b>${st.heuristic ? " · " + st.heuristic : ""}`),
+  st.cost !== undefined && chip(`cost <b>${st.cost}</b>`),
+  st.expanded !== undefined && chip(`<b>${st.expanded}</b> expanded`)
+].filter(Boolean).join("");
+
+/* legend: one entry per player, in its colour */
+if (FRAMES.length) $("leg").insertAdjacentHTML("beforeend", FRAMES[0].players.map(p => {
+  const ps = pstyle(p.id), team = p.team ? p.team.replace(/^./, c => c.toUpperCase()) : "Player";
+  return `<div><svg width="22" height="16"><circle cx="11" cy="8" r="6" fill="${ps.fill}" stroke="${ps.stroke}" stroke-width="1.5"/></svg>${team} ${pname(p)}</div>`;
+}).join(""));
+
+function render(i) {
+  let s = BASE;
+  if (!FRAMES.length) { svg.innerHTML = s + flags(new Set()) + TAGS; return; }
+  const f = FRAMES[i], done = doneOf(i);
+  s += flags(done);
+  PIDS.forEach(pid => {
+    const col = pstyle(pid).fill === "#fff" ? pstyle(pid).stroke : pstyle(pid).fill;
+    s += `<polyline points="${trail(pid, N)}" fill="none" stroke="${col}" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round" opacity=".45"/>`;
+    s += `<polyline points="${trail(pid, i)}" fill="none" stroke="${col}" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>`;
+  });
+  const act = actionOf(f, i);
+  [...f.players].sort((a, b) => toView(a.pos[0] + .5, a.pos[1] + .5).reduce((x, y) => x + y) - toView(b.pos[0] + .5, b.pos[1] + .5).reduce((x, y) => x + y)).forEach(p => {
+    const [r, c] = p.pos, b = iso(r + .5, c + .5, LEVEL(r, c)), ps = pstyle(p.id);
+    const acting = act.player === pname(p) || act.player === p.id;
+    s += `<ellipse cx="${b[0]}" cy="${b[1]}" rx="15" ry="7.5" fill="#0a0a0a" opacity=".25"/>`;
+    if (acting) s += `<ellipse cx="${b[0]}" cy="${b[1]}" rx="24" ry="12" fill="none" stroke="#e10600" stroke-width="1.5" ${p.chain ? 'stroke-dasharray="4 3"' : ""}/>`;
+    s += `<path d="M${b[0] - 9} ${b[1]}q9 -26 18 0z" fill="${ps.fill}" stroke="${ps.stroke}" stroke-width="1.5"/>`;
+    s += `<circle cx="${b[0]}" cy="${b[1] - 30}" r="12" fill="${ps.fill}" stroke="${ps.stroke}" stroke-width="2"/><text x="${b[0]}" y="${b[1] - 26.5}" text-anchor="middle" font-size="9.5" font-weight="700" font-family="Inter, sans-serif" fill="${ps.text}">${pname(p)}</text>`;
+  });
+  svg.innerHTML = s + TAGS; // probability tags stay on top of paths and players
+
+  $("lbl").textContent = f.label || "";
+  $("bigi").innerHTML = `${pad2(i)}<span> / ${pad2(N)}</span>`;
+  const k = $("kind");
+  k.textContent = act.kind.replace(/_/g, " ");
+  k.className = "kind" + (OBST.includes(act.kind) ? " obs" : "");
+  const cost = costOf(f);
+  $("who").textContent = act.kind === "START" ? "all runners at start"
+    : `${act.player ?? ""}${act.dest ? ` → (${act.dest[0]},${act.dest[1]})` : " stays"}${cost !== undefined ? ` · cost ${cost}` : ""}`;
+  // checkpoints done by this very step
+  const before = i > 0 ? doneOf(i - 1) : new Set();
+  const fresh = GOALS.map((g, k) => [g, k]).filter(([g]) => done.has(key(...g)) && !before.has(key(...g)));
+  $("note").textContent = (NOTE[act.kind] || "") + fresh.map(([g, k]) => ` · ${goalName(k)} (${g[0]},${g[1]}) done`).join("");
+  if (f.done) {
+    $("cpbox").style.display = "";
+    $("cplist").innerHTML = `<div class="mono" style="font-size:12px;margin-bottom:6px">${done.size} / ${GOALS.length} done</div>` +
+      GOALS.map((g, k) => {
+        const ok = done.has(key(...g));
+        return `<span class="chip mono" style="display:inline-block;margin:0 4px 4px 0;${ok ? "background:#0a0a0a;color:#fff;border-color:#0a0a0a" : "color:#b00500"}">${ok ? "✓ " : ""}${goalName(k)} (${g[0]},${g[1]})</span>`;
+      }).join("");
+  }
+  $("plist").innerHTML = f.players.map(p => {
+    const ps = pstyle(p.id), max = p.max_stamina ?? p.stamina;
+    return `<div class="pcard">
+      <span class="av" style="background:${ps.fill};color:${ps.text};border:2px solid ${ps.stroke}">${pname(p)}</span>
+      <span class="mono">(${p.pos[0]},${p.pos[1]}) <span style="color:#6b6b6b">· h${HEIGHT(...p.pos)}</span>${SLIP.has(key(...p.pos)) ? ` <span style="color:#e10600">· slippery p ${SLIP.get(key(...p.pos))}</span>` : ""}</span>
+      <span class="mono">${p.chain ? '<span style="color:#e10600" title="mid-chain">⟳ </span>' : ""}${p.stamina ?? "–"}${max !== undefined ? "/" + max : ""}</span>
+      ${p.stamina !== undefined && max ? `<div class="sb"><div style="width:${p.stamina / max * 100}%"></div></div>` : ""}</div>`;
+  }).join("");
+}
+
+/* ---------- controls ---------- */
+let i = 0, timer = null;
+const slider = $("slider");
+slider.max = N;
+function go(j) {
+  i = Math.max(0, Math.min(N, j));
+  slider.value = i;
+  slider.style.setProperty("--pct", (N ? i / N * 100 : 0) + "%");
+  $("prev").disabled = i === 0;
+  $("next").disabled = i === N;
+  render(i);
+}
+function play(on) {
+  clearInterval(timer); timer = null;
+  if (on && FRAMES.length > 1) {
+    if (i === N) go(0);
+    timer = setInterval(() => { if (i >= N) play(false); else go(i + 1); }, 700);
+  }
+  $("play").textContent = timer ? "❚❚" : "▶";
+}
+slider.addEventListener("input", () => { play(false); go(+slider.value); });
+$("prev").onclick = () => { play(false); go(i - 1); };
+$("next").onclick = () => { play(false); go(i + 1); };
+$("play").onclick = () => play(!timer);
+function rotate(d) {
+  svg.classList.add("turning");
+  setTimeout(() => {
+    ROT = (ROT + d + 4) % 4;
+    BASE = drawWorld();
+    $("rotv").textContent = ROT * 90 + "°";
+    render(i);
+    svg.classList.remove("turning");
+  }, 150);
+}
+$("rotl").onclick = () => rotate(-1);
+$("rotr").onclick = () => rotate(1);
+document.addEventListener("keydown", e => {
+  if (e.key === "q" || e.key === "Q") return rotate(-1);
+  if (e.key === "e" || e.key === "E") return rotate(1);
+  const map = { ArrowLeft: () => go(i - 1), ArrowRight: () => go(i + 1), Home: () => go(0), End: () => go(N), " ": () => play(!timer) };
+  if (map[e.key]) { e.preventDefault(); if (e.key !== " ") play(false); map[e.key](); }
+});
+
+if (!FRAMES.length) {
+  const ns = $("nosol");
+  ns.style.display = "flex";
+  ns.firstElementChild.innerHTML = `<b>No solution</b> · ${st.expanded ?? "?"} nodes expanded`;
+  document.querySelector(".ctrl").style.visibility = "hidden";
+  $("bigi").innerHTML = `–`;
+  $("kind").textContent = "NO SOLUTION";
+}
+go(0);
+</script>
+</body>
+</html>
