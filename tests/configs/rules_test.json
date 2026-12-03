@@ -1,0 +1,40 @@
+{
+  "_comment": "Rules test map: 5x5, 1 runner, every expected answer in tests/test_rules.py is worked out by hand from this file. Flat ground at height 3 with a few features: pit (2,2); goal (0,0); slippery (2,4) p = 0.5; tower (0,4) h5 = 2 higher (climbable with climb 2) behind a low wall from (0,3); (1,4) h2 = 1 lower (jump from (1,1) of 3 cells, cost 5); (4,0) h1 = 2 lower (drop OK with safe_drop 2); (4,4) h0 = 3 lower (past safe_drop); (4,2) h6 = 3 higher (too high to climb, blocks jumps); low wall (1,0)-(1,1); bars (2,1)-(2,2) over the pit to (2,3). grid: 0 pit | -1 goal | 0<p<1 slippery | >=1 ground. h_edges[r][c]: edge (r,c)-(r,c+1). v_edges[r][c]: edge (r,c)-(r+1,c). Edge values: 0 nothing | 1 low wall | 2 bars.",
+
+  "grid": [
+    [-1, 1, 1, 1, 1],
+    [ 1, 1, 1, 1, 1],
+    [ 1, 1, 0, 1, 0.5],
+    [ 1, 1, 1, 1, 1],
+    [ 1, 1, 1, 1, 1]
+  ],
+
+  "heights": [
+    [3, 3, 3, 3, 5],
+    [3, 3, 3, 3, 2],
+    [3, 3, 0, 3, 3],
+    [3, 3, 3, 3, 3],
+    [1, 3, 6, 3, 0]
+  ],
+
+  "h_edges": [
+    [0, 0, 0, 1],
+    [1, 0, 0, 0],
+    [0, 2, 0, 0],
+    [0, 0, 0, 0],
+    [0, 0, 0, 0]
+  ],
+
+  "v_edges": [
+    [0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0]
+  ],
+
+  "probs": {},
+
+  "runners": [
+    {"start": [1, 1], "stamina": 5, "max_stamina": 5, "climb": 2, "jump_length": 2, "safe_drop": 2}
+  ]
+}

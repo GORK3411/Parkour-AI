@@ -8,7 +8,7 @@ Checkpoints: every goal cell (-1 in grid), the current placeholder (checkpoints_
 
 Usage, from the repository root:
     python compare_heuristics.py
-    python compare_heuristics.py --configs config.json tests/configs/heuristics_tiny.json
+    python compare_heuristics.py --configs config.json search_small.json
 """
 from __future__ import annotations
 
@@ -21,7 +21,8 @@ from problems.search.heuristics import Heuristics, reachable_states
 from problems.search.search_problem import SearchProblem, checkpoints_from_grid, graph_search
 
 DEFAULT_CONFIGS = ["config.json", "config_complex.json"]
-HEURISTICS = ["h_admissible_1", "h_admissible_2", "h_admissible_3", "h_inadmissible"]
+HEURISTICS = ["h_admissible_1", "h_admissible_2", "h_admissible_3", "h_admissible_4",
+              "h_inadmissible"]
 
 
 def timed_search(problem: SearchProblem, fringe: Fringe) -> tuple[int | None, int, float]:
@@ -41,6 +42,13 @@ def compare(config_path: str) -> None:
     print(f"\n{config_path}: {n} x {m} map, {len(runners)} runner(s), "
           f"{len(problem.checkpoints)} checkpoint(s), "
           f"{len(reachable_states(problem)):,} reachable states")
+
+    # h_admissible_4's tables are built once, here, so that their cost is shown on its own
+    # line and not hidden in (or left out of) the A* time below.
+    pre = hs.precompute_turn_tables()
+    print(f"  h_admissible_4 precomputation: {pre['time_ms']:.1f} ms, {pre['tables']} table(s), "
+          f"{pre['one_turn_edges']:,} one-turn edges, "
+          f"{pre['bfs_cells_visited']:,} cells visited by the BFS")
 
     # A new fringe for every run: a fringe keeps the nodes pushed into it.
     rows = [("UCS", *timed_search(problem, UCSFringe()))]

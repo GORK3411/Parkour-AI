@@ -1,0 +1,22 @@
+{
+  "_comment": "Search test: 2x6, 1 runner, 1 checkpoint. Expected optimal cost = 2 (walk to (0,1); bars, bars, End turn).",
+  "grid": [
+    [1, 1, 0, 1, 0, -1],
+    [1, 1, 1, 1, 1,  1]
+  ],
+  "heights": [
+    [1, 1, 0, 1, 0, 1],
+    [1, 1, 1, 1, 1, 1]
+  ],
+  "h_edges": [
+    [0, 2, 0, 2, 0],
+    [0, 0, 0, 0, 0]
+  ],
+  "v_edges": [
+    [0, 0, 0, 0, 0, 0]
+  ],
+  "probs": {},
+  "runners": [
+    {"start": [0, 0], "stamina": 3, "max_stamina": 3, "climb": 2, "jump_length": 2, "safe_drop": 2}
+  ]
+}

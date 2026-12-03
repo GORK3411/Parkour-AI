@@ -2,8 +2,10 @@
 
 Path cost = number of turns taken by all runners: a turn-ending action (walk, jump, drop,
 rest, END_TURN) costs 1, an obstacle costs 0. A heuristic h(state) estimates how many turns
-are still needed before every checkpoint is done. Each one is a relaxation: it ignores
-heights, walls, pits and the other runners, and keeps only how far a runner can get per turn.
+are still needed before every checkpoint is done. Each one is a relaxation: h_admissible_1/2/3
+ignore heights, walls, pits and the other runners, and keep only how far a runner can get per
+turn; h_admissible_4 keeps the real map and moves, and drops stamina limits, the other runners
+and the order between checkpoints.
 
 Usage:
     hs = Heuristics(problem)
@@ -17,13 +19,14 @@ import copy
 import functools
 import math
 import random
+import time
 from collections import deque
 
-from player import PlayerState, Pos
+from player import Player, PlayerState, Pos
 from problems.search.fringes import Heuristic, UCSFringe
 from problems.search.search_problem import SearchProblem, graph_search
 from problems.search.search_state import SearchState
-from rules import Action
+from rules import Action, is_pit
 
 # =============================================================================
 # Rule constants used by the bounds below. They come from the rules table, not
@@ -61,6 +64,14 @@ def distance(a: Pos, b: Pos) -> int:
     return chebyshev(a, b)
 
 
+def movement_stats(p: Player) -> tuple[int, int, int, int]:
+    """The stats that decide where a runner can move: two runners with the same ones have the
+    same one-turn moves, so h_admissible_4 builds one table for both. All four matter
+    (climb: high walls, max_stamina: chains and jumps, jump_length: jumps, safe_drop: drops);
+    start and current stamina do not."""
+    return (p.climb, p.max_stamina, p.jump_length, p.safe_drop)
+
+
 # =============================================================================
 # Heuristics
 # =============================================================================
@@ -79,6 +90,20 @@ class Heuristics:
         # D_r: the most cells runner r can cover in one turn (see h_admissible_2).
         self.reach = [max(p.jump_length + MAX_JUMP_DROP, CELLS_PER_STAMINA * p.max_stamina)
                       for p in problem.players]
+
+        # --- h_admissible_4 (BFS turn distance) ---------------------------------
+        self.world = problem.world
+        # Runners with the same movement stats move the same way, so they share one table.
+        self.stats_key = [movement_stats(p) for p in problem.players]
+        # One single-runner problem per stats key, with no checkpoints: its actions() and
+        # result() are the real successor function, with no other runner on the map and no
+        # checkpoint ever marked done.
+        self.solo = {}
+        for p, key in zip(problem.players, self.stats_key):
+            self.solo.setdefault(key, SearchProblem(problem.world, [p], []))
+        self.turn_tables = None   # stats key -> checkpoint -> {cell: min turns}; built lazily
+        self.turn_ends = {}       # cache of turn_end_cells
+        self.turn_table_stats = {}  # filled by precompute_turn_tables (for compare_heuristics)
 
     def unvisited(self, state: SearchState) -> list[Pos]:
         """The checkpoints not done yet."""
@@ -152,6 +177,112 @@ class Heuristics:
         Taking the max with the count (h_admissible_1) keeps the better of two lower bounds."""
         return max(self.h_admissible_1(state), self._max_min(state, self._turns_by_stamina))
 
+    # --- 4. BFS turn distance -----------------------------------------------------
+    # Relaxed problem. Kept: the real map (walls, pits, heights) and the real move rules
+    # (walk, drop, jump, obstacle chains), with each runner's own stats; cost = 1 per turn.
+    # Dropped: (1) every turn starts with FULL stamina (max_stamina); (2) the other runners
+    # don't exist; (3) each checkpoint is solved on its own (order between them ignored).
+    # Each dropped rule only ADDS moves (more stamina never makes a move illegal, and other
+    # runners only block cells), so the relaxed problem is never harder than the real one.
+
+    def turn_end_cells(self, r: int, pstate: PlayerState) -> frozenset[Pos]:
+        """Every cell where runner r can END the turn it is in, from `pstate`, alone on the map.
+        Follows obstacles (cost 0) with the real successor function until a turn-ending
+        action, and collects where that action lands. Not mid-turn: walk, drop, jump, rest
+        and every chain + END_TURN. Mid-turn: only the rest of the chain + END_TURN, so
+        the current cell is always in the set. Cached per (stats, position, stamina, mid-turn)."""
+        key = (self.stats_key[r], pstate.pos, pstate.stamina, pstate.mid_turn)
+        if key not in self.turn_ends:
+            solo = self.solo[self.stats_key[r]]
+            start = SearchState(runners=(pstate.as_flag(),))   # only runner r on the map
+            ends, seen, stack = set(), {start}, [start]
+            while stack:                                      # DFS over the chain states
+                state = stack.pop()
+                for action in solo.actions(state):
+                    child = solo.result(state, action)
+                    if action.ends_turn:
+                        ends.add(child.current.pos)           # the turn ends here
+                    elif child not in seen:                   # obstacle: the chain goes on
+                        seen.add(child)
+                        stack.append(child)
+            self.turn_ends[key] = frozenset(ends)
+        return self.turn_ends[key]
+
+    def precompute_turn_tables(self) -> dict:
+        """Build table[stats][c][cell] = min number of turns for a runner with these stats to
+        end a turn on checkpoint c, starting from `cell`, in the relaxed problem.
+          1. One-turn edges: from every non-pit cell A, with full stamina and not mid-turn,
+             every cell B where the runner can end a turn gives an edge A -> B (cost 1).
+          2. Moves are not symmetric (a drop can't be undone), so reverse the edges.
+          3. BFS from each checkpoint over the reversed edges: distance = min turns.
+        Cells missing from a table cannot reach the checkpoint (math.inf).
+        Done once per Heuristics object; returns (and keeps) stats for compare_heuristics."""
+        start_time = time.perf_counter()
+        n, m = self.world.shape
+        cells = [(i, j) for i in range(n) for j in range(m) if not is_pit(self.world, (i, j))]
+        tables, num_edges, visited = {}, 0, 0
+        for r, key in enumerate(self.stats_key):
+            if key in tables:
+                continue                                   # same stats: share the table
+            full = self.solo[key].players[0].max_stamina
+            # Steps 1-2: reversed one-turn edges, B -> [A, ...]
+            came_from = {cell: [] for cell in cells}
+            for a in cells:
+                for b in self.turn_end_cells(r, PlayerState(pos=a, stamina=full)):
+                    came_from[b].append(a)
+                    num_edges += 1
+            # Step 3: one BFS per checkpoint
+            tables[key] = {}
+            for c in self.checkpoints:
+                turns = {c: 0}
+                queue = deque([c])
+                while queue:
+                    b = queue.popleft()
+                    visited += 1
+                    for a in came_from.get(b, []):         # a pit checkpoint has no edges
+                        if a not in turns:
+                            turns[a] = turns[b] + 1
+                            queue.append(a)
+                tables[key][c] = turns
+        self.turn_tables = tables
+        self.turn_table_stats = {
+            "time_ms": (time.perf_counter() - start_time) * 1000,
+            "tables": len(tables),               # one per distinct stats
+            "one_turn_edges": num_edges,
+            "bfs_cells_visited": visited,
+        }
+        return self.turn_table_stats
+
+    def _turns_by_bfs(self, r: int, p: PlayerState, cell: Pos) -> float:
+        """Turns runner r needs to end a turn on checkpoint `cell`, from the tables.
+        Not mid-turn: table[cell][pos] (0 when standing on it: then it is already done).
+        Mid-turn: 1 (this turn, closed by END_TURN) + the best table value over the cells
+        where the current turn can end, from the actual position and stamina. Standing
+        mid-chain on the checkpoint gives 1 + 0 = 1: END_TURN is still owed."""
+        if self.turn_tables is None:
+            self.precompute_turn_tables()                  # lazily, on first use
+        table = self.turn_tables[self.stats_key[r]][cell]
+        if not p.mid_turn:
+            return table.get(p.pos, math.inf)
+        return 1 + min(table.get(b, math.inf) for b in self.turn_end_cells(r, p))
+
+    def h_admissible_4(self, state: SearchState) -> float:
+        """BFS turn distance: max(count, max over unvisited c of min over runners r of
+        turns(r, c)), with turns(r, c) read from tables computed by BFS on the real map.
+        math.inf if some checkpoint cannot be reached by any runner.
+
+        Admissible: the relaxed problem (full stamina every turn, no other runner, one
+        checkpoint at a time) only adds moves, so the runner that completes c needs at least
+        table[c][pos] of its own turns, and the path pays for every runner's turns.
+
+        Consistent: on a turn-ending move A -> B of runner r, B is a one-turn neighbour of A
+        in the relaxed graph, so table[A] <= 1 + table[B]. On an obstacle (cost 0), the cells
+        where the turn can still end are a subset of those before, so the mid-turn term never
+        drops; starting a chain gives 1 + min table[B] over one-turn neighbours B >= table[A].
+        END_TURN (cost 1): the current cell is one of the ending cells, so the term drops by
+        at most 1. The other runners' terms do not change."""
+        return max(self.h_admissible_1(state), self._max_min(state, self._turns_by_bfs))
+
     # --- inadmissible: raw distance -----------------------------------------------
     def h_inadmissible(self, state: SearchState) -> int:
         """Raw distance: sum over unvisited c of min over runners r of d(r, c), in cells.
@@ -161,9 +292,9 @@ class Heuristics:
             chain): a runner one 3-cell jump away from the last checkpoint gets h = 3, h* = 1;
           - it adds up checkpoints that may lie on the same route: on the way to the far one
             the runner passes the near one, so that stretch is counted twice.
-        Counterexample on tests/configs/heuristics_tiny.json: runner on (0, 2) with stamina 3,
-        only checkpoint (3, 0) left. h = 3 cells, but h* = 2 turns: a diagonal jump over the
-        pit to (2, 0), then a walk to (3, 0)."""
+        Counterexample on tests/configs/search_test.json: runner on (0, 0) with stamina 3,
+        checkpoint (0, 5). h = 5 cells, but h* = 2 turns: a walk to (0, 1), then one chain of
+        two bars (over the pits) and END_TURN."""
         return sum(min(distance(p.pos, c) for p in state.runners)
                    for c in self.unvisited(state))
 

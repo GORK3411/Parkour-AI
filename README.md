@@ -34,10 +34,10 @@ Run every script from the repository root, because the modules import each other
 | Search problem, fringes, graph search | `problems/search/` | Skeleton only |
 | Search heuristics, admissibility and consistency checks | `problems/search/heuristics.py` | Done |
 | Heuristic comparison (A* with each heuristic vs UCS) | `compare_heuristics.py` | Done: `python compare_heuristics.py [--configs ...]` |
-| Search heuristic tests | `tests/test_search.py` | Done: `python -m pytest` |
-| Game, MDP, RL lenses, demo, experiments, other tests | | Not started |
+| Tests: rules and search (game, MDP, RL are skipped TODO placeholders) | `tests/` | Done: `python -m pytest` (see [TESTING.md](TESTING.md)) |
+| Experiments: search tables and figures (game, MDP, RL, comparison are TODO) | `experiments.py` | Done for search: `python experiments.py` writes `results/` |
+| Game, MDP, RL lenses | | Not started |
 
-The rules have not been tested yet.
 
 ---
 

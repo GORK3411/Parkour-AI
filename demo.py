@@ -66,7 +66,8 @@ PLACEHOLDER = "__FRAMES__"   # replaced by the run's JSON in the generated page
 # =============================================================================
 # Heuristic name -> method name on problems.search.heuristics.Heuristics.
 # Used only by greedy and astar.
-HEURISTICS = ["h_admissible_1", "h_admissible_2", "h_admissible_3", "h_inadmissible"]
+HEURISTICS = ["h_admissible_1", "h_admissible_2", "h_admissible_3", "h_admissible_4",
+              "h_inadmissible"]
 
 # Search strategy -> function building a NEW fringe (a fringe keeps the nodes pushed into it,
 # so every run needs a fresh one). `h` is the heuristic, ignored by dfs / bfs / ucs.
