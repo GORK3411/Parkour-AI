@@ -286,7 +286,8 @@ Do not invent values for these. Ask, or make them config parameters with a clear
 
 - [ ] Values: map size, `climb`, `max_stamina`, `jump_length` (≥ 2), `safe_drop`, number of checkpoints, number of runners and chasers per instance
 - [ ] Failure probabilities: slippery cells, jumps by distance, high wall at low stamina
-- [ ] What a failed high wall does
+- [ ] What a failed high wall does (placeholder in `problems/mdp`: the runner stays, pays the stamina, the chain breaks; same for low walls and bars)
+- [ ] MDP: where a failed jump lands (placeholder: linear weights toward the end), base failure of low walls / bars / high wall at normal stamina, rewards and γ (all placeholders in the config's `probs` and `mdp` blocks)
 - [x] Jump direction and blocking: 8 directions; higher cells and walls in between block (see Movement details)
 - [x] Obstacle storage: two arrays `h_edges` / `v_edges`; heights in a separate `heights` array
 - [ ] Game: number of rounds `N`, chaser stats

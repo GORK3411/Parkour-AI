@@ -35,7 +35,10 @@ Run every script from the repository root, because the modules import each other
 | Search heuristics, admissibility and consistency checks | `problems/search/heuristics.py` | Done |
 | Heuristic comparison (A* with each heuristic vs UCS) | `compare_heuristics.py` | Done: `python compare_heuristics.py [--configs ...]` |
 | Search heuristic tests | `tests/test_search.py` | Done: `python -m pytest` |
-| Game, MDP, RL lenses, demo, experiments, other tests | | Not started |
+| MDP lens: model, value iteration, policy iteration, rollouts, plan vs policy | `problems/mdp/` | Done (failure rules and numbers are placeholders) |
+| MDP tests (VI and PI agree, transition model) | `tests/test_mdp.py` | Done: `python -m pytest` |
+| MDP demo (rollout of π, or V and π per iteration) | `demo.py mdp`, `viewer_template.html` | Done |
+| Game, RL lenses, experiments script | | Not started |
 
 The rules have not been tested yet.
 
@@ -64,7 +67,8 @@ there and every lens sees the change.
 | `heights` | `n × m` | Ground height of every cell (ignored for pits) |
 | `h_edges` | `n × (m−1)` | `h_edges[r][c]` is the edge between `(r, c)` and `(r, c+1)` |
 | `v_edges` | `(n−1) × m` | `v_edges[r][c]` is the edge between `(r, c)` and `(r+1, c)` |
-| `probs` | dict | Rule-wide failure probabilities, only for the MDP / RL lenses (not used by any code yet) |
+| `probs` | dict | Rule-wide failure probabilities, only for the MDP / RL lenses (see section 4) |
+| `mdp` | dict | MDP rewards and discount: `goal_reward`, `death_reward`, `living_reward`, `gamma`, optional `goal` `[r, c]` (needed when the map has several `-1` cells) |
 | `runners` | list | One stats object per runner; the list length is the number of runners |
 | `chasers` | list | One stats object per chaser (game lens) |
 
@@ -285,3 +289,51 @@ rules.legal_actions(s, others, stats, world)       # no move onto (1, 0) any mor
 The search lens already does this in `problems/search/search_state.py`: `SearchState` holds every
 runner's `PlayerState`, the checkpoints done (as a bitmask) and the acting runner, with
 `state.current`, `state.occupied()`, `state.with_current(pstate)` and `state.next_runner()`.
+
+---
+
+## 4. The MDP lens (`problems/mdp/`)
+
+One runner (the first in `runners`) in the stochastic world. **Every probability, reward and
+failure rule below is a placeholder** until the group decides them (see "Still to decide" in
+CLAUDE.md); they are all read from the config.
+
+| Part | Where | What |
+|---|---|---|
+| S | `MDPState(pos, stamina, chain, skip)` + `GOAL`, `DEAD` | `chain` = obstacles crossed this turn, `skip` = slipped, loses next turn |
+| A | `MDP.actions` | `rules.legal_actions`; in a `skip` state only `LOSE_TURN` |
+| T | `MDP.transitions(s, a) -> [(p, s')]` | `rules.apply` for success, plus the failures below |
+| R | `MDP.reward(s, a, s')` | `living_reward` per turn that ends, `+ goal_reward` / `+ death_reward` |
+| γ | config `mdp.gamma` or `--gamma` | |
+
+Failures (`probs` keys):
+
+| Action | Fails with | On failure |
+|---|---|---|
+| Any move onto a slippery cell (value `p`) | `1 − p` | The move happens, the turn ends, the next turn is lost |
+| Jump of distance `d` | `jump_fail_base + jump_fail_per_cell × (d − 2)` | Falls on a cell between takeoff and landing, cell `k` with weight `k` (near the end is likelier). Pit or a fall of more than `safe_drop` → dead |
+| High wall | `high_wall_fail`, or `high_wall_fail_low_stamina` when stamina ≤ `low_stamina_threshold` | Stays, pays, chain breaks |
+| Low wall / bars | `low_wall_fail` / `bars_fail` | Stays, pays, chain breaks |
+| Any obstacle | `+ chain_penalty × obstacles already crossed this turn` | |
+
+```python
+from problems.mdp import load_mdp, value_iteration, policy_iteration, search_plan, compare_plan_and_policy
+
+mdp = load_mdp("config.json")                    # gamma from the config, or load_mdp(path, gamma=0.95)
+vi = value_iteration(mdp, theta=1e-6, max_iter=1000)
+pi = policy_iteration(mdp, theta=1e-6, max_iter=1000)
+vi.V, vi.policy, vi.iterations, vi.history       # history: max |ΔV| per sweep (convergence)
+plan = search_plan(mdp)                          # UCS plan in the deterministic world
+compare_plan_and_policy(mdp, plan, vi.policy, episodes=500, seed=0, max_steps=100)
+```
+
+Demo:
+
+```bash
+python demo.py mdp --config config.json                         # rollout of π, seed 0
+python demo.py mdp --config config.json --algo pi --gamma 0.95 --seed 1
+python demo.py mdp --config config.json --view iterations --every 2
+```
+
+Every frame shows V (red heatmap and value) and π (arrows; dashed = jump, `R` = rest, `E` = end
+turn) for the states with the same stamina, chain and skip flag as the runner in that frame.

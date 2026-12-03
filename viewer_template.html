@@ -294,6 +294,37 @@ function flags(done) {
   }).join("");
 }
 
+// MDP: V(s) as a red heatmap with its value, pi(s) as an arrow to the action's destination,
+// for the slice of states matching the frame (same stamina, chain and skip flag)
+const ARROW_HEAD = '<defs><marker id="pi-head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#0a0a0a"/></marker></defs>';
+function overlay(ov) {
+  if (!ov || !ov.values) return "";
+  const vals = ov.values.flat().filter(v => v !== null);
+  if (!vals.length) return "";
+  const lo = Math.min(...vals), hi = Math.max(...vals);
+  let s = ARROW_HEAD;
+  ov.values.forEach((row, r) => row.forEach((v, c) => {
+    if (v === null) return;
+    const h = LEVEL(r, c), t = hi > lo ? (v - lo) / (hi - lo) : 1;
+    s += poly([iso(r + .08, c + .08, h), iso(r + .08, c + .92, h), iso(r + .92, c + .92, h), iso(r + .92, c + .08, h)],
+      `fill="#e10600" fill-opacity="${(.06 + .5 * t).toFixed(2)}"`).replace("/>", `><title>V(${r},${c}) = ${v}</title></polygon>`);
+    const m = iso(r + .5, c + .5, h);
+    s += `<text x="${m[0]}" y="${m[1] + 14}" text-anchor="middle" font-size="9.5" font-weight="700" font-family="JetBrains Mono, monospace" fill="#0a0a0a">${v.toFixed(1)}</text>`;
+  }));
+  (ov.policy || []).forEach((row, r) => row.forEach((a, c) => {
+    if (!a) return;
+    const h = LEVEL(r, c), b = iso(r + .5, c + .5, h + .15);
+    if (!a.dest) {   // REST or END_TURN: a letter on the cell
+      s += `<text x="${b[0]}" y="${b[1] - 2}" text-anchor="middle" font-size="10" font-weight="700" fill="#0a0a0a">${a.kind === "REST" ? "R" : "E"}</text>`;
+      return;
+    }
+    const [r2, c2] = a.dest, d = iso(r2 + .5, c2 + .5, LEVEL(r2, c2) + .15);
+    const e = [b[0] + (d[0] - b[0]) * .7, b[1] + (d[1] - b[1]) * .7];   // stop short of the centre
+    s += `<line x1="${b[0]}" y1="${b[1]}" x2="${e[0]}" y2="${e[1]}" stroke="#0a0a0a" stroke-width="1.6" marker-end="url(#pi-head)" ${a.kind === "JUMP" ? 'stroke-dasharray="4 3"' : ""}><title>pi(${r},${c}) = ${a.kind} → (${r2},${c2})</title></line>`;
+  }));
+  return s;
+}
+
 const $ = id => document.getElementById(id);
 const svg = $("svg");
 svg.setAttribute("viewBox", `0 0 ${VW} ${VH}`);
@@ -301,12 +332,16 @@ const pad2 = n => String(n).padStart(2, "0");
 
 /* header */
 const st = DATA.stats || {};
-$("sub").innerHTML = `${(DATA.lens || "search").replace(/^./, c => c.toUpperCase())} lens<br>frame viewer`;
+$("sub").innerHTML = `${DATA.lens === "mdp" ? "MDP" : (DATA.lens || "search").replace(/^./, c => c.toUpperCase())} lens<br>frame viewer`;
 const chip = (html) => `<span class="chip">${html}</span>`;
 $("chips").innerHTML = [
   st.algo && chip(`<b>${st.algo}</b>${st.heuristic ? " · " + st.heuristic : ""}`),
   st.cost !== undefined && chip(`cost <b>${st.cost}</b>`),
-  st.expanded !== undefined && chip(`<b>${st.expanded}</b> expanded`)
+  st.expanded !== undefined && chip(`<b>${st.expanded}</b> expanded`),
+  st.gamma !== undefined && chip(`γ <b>${st.gamma}</b>`),
+  st.iterations !== undefined && chip(`<b>${st.iterations}</b> iterations`),
+  st.V_start !== undefined && chip(`V(start) <b>${st.V_start}</b>`),
+  st.outcome !== undefined && chip(`<b>${st.outcome}</b> · reward ${st.total_reward}`)
 ].filter(Boolean).join("");
 
 /* legend: one entry per player, in its colour */
@@ -319,6 +354,7 @@ function render(i) {
   let s = BASE;
   if (!FRAMES.length) { svg.innerHTML = s + flags(new Set()) + TAGS; return; }
   const f = FRAMES[i], done = doneOf(i);
+  s += overlay(f.overlay);
   s += flags(done);
   PIDS.forEach(pid => {
     const col = pstyle(pid).fill === "#fff" ? pstyle(pid).stroke : pstyle(pid).fill;
@@ -347,7 +383,8 @@ function render(i) {
   // checkpoints done by this very step
   const before = i > 0 ? doneOf(i - 1) : new Set();
   const fresh = GOALS.map((g, k) => [g, k]).filter(([g]) => done.has(key(...g)) && !before.has(key(...g)));
-  $("note").textContent = (NOTE[act.kind] || "") + fresh.map(([g, k]) => ` · ${goalName(k)} (${g[0]},${g[1]}) done`).join("");
+  $("note").textContent = (NOTE[act.kind] || "") + fresh.map(([g, k]) => ` · ${goalName(k)} (${g[0]},${g[1]}) done`).join("")
+    + (f.overlay && f.overlay.slice ? `${NOTE[act.kind] ? " · " : ""}V and π shown for ${f.overlay.slice}` : "");
   if (f.done) {
     $("cpbox").style.display = "";
     $("cplist").innerHTML = `<div class="mono" style="font-size:12px;margin-bottom:6px">${done.size} / ${GOALS.length} done</div>` +
