@@ -2,16 +2,16 @@
 
 Path cost = number of turns taken by all runners: a turn-ending action (walk, jump, drop,
 rest, END_TURN) costs 1, an obstacle costs 0. A heuristic h(state) estimates how many turns
-are still needed before every checkpoint is done. Each one is a relaxation: h_admissible_1/2/3
+are still needed before every checkpoint is done. Each one is a relaxation: h_admissible_1/2
 ignore heights, walls, pits and the other runners, and keep only how far a runner can get per
 turn; h_admissible_4 keeps the real map and moves, and drops stamina limits, the other runners
 and the order between checkpoints.
 
 Usage:
     hs = Heuristics(problem)
-    goal, expanded = graph_search(problem, AStarFringe(hs.h_admissible_3))
-    check_admissible(hs.h_admissible_3, problem)   # [] = never over-estimates
-    check_consistent(hs.h_admissible_3, problem)   # [] = h(s) <= c + h(s') on every edge
+    goal, expanded = graph_search(problem, AStarFringe(hs.h_admissible_4))
+    check_admissible(hs.h_admissible_4, problem)   # [] = never over-estimates
+    check_consistent(hs.h_admissible_4, problem)   # [] = h(s) <= c + h(s') on every edge
 """
 from __future__ import annotations
 
@@ -34,12 +34,6 @@ from rules import Action, is_pit
 # =============================================================================
 MAX_JUMP_DROP = 1        # a jump lands at most 1 level lower, which adds 1 to its reach
 CELLS_PER_STAMINA = 2    # bars: 2 cells for 1 stamina, the most cells any stamina point buys
-FREE_CELLS_PER_TURN = 1  # a walk or a drop moves 1 cell for 0 stamina
-MAX_GAIN_PER_TURN = 2    # a turn gives back at most 2 stamina (a rest)
-# k turns cover at most FREE_CELLS_PER_TURN * k free cells, plus CELLS_PER_STAMINA cells per
-# stamina point spent, with at most s + MAX_GAIN_PER_TURN * k points spent:
-#   cells <= k + 2 * (s + 2k) = 5k + 2s
-CELLS_PER_TURN = FREE_CELLS_PER_TURN + CELLS_PER_STAMINA * MAX_GAIN_PER_TURN  # = 5
 
 
 # =============================================================================
@@ -158,24 +152,6 @@ class Heuristics:
         owed). That is still admissible but not consistent. With the mid-turn term, an obstacle
         never lowers h (it moves at most 2 cells per stamina point paid), so h is consistent."""
         return self._max_min(state, self._turns_by_reach)
-
-    # --- 3. stamina distance ----------------------------------------------------
-    def _turns_by_stamina(self, r: int, p: PlayerState, cell: Pos) -> int:
-        """max(0, ceil((d(r, c) - 2 * s_r) / 5)): turns runner r needs to reach `cell`."""
-        cells_left = distance(p.pos, cell) - CELLS_PER_STAMINA * p.stamina
-        return max(0, math.ceil(cells_left / CELLS_PER_TURN))
-
-    def h_admissible_3(self, state: SearchState) -> int:
-        """Stamina distance: max(count, max over unvisited c of min over runners r of
-        max(0, ceil((d(r, c) - 2 * s_r) / 5))).
-
-        Admissible: one turn covers at most 1 + 2 * (stamina spent) cells (walk or drop: 1 cell
-        for free; bars: 2 cells per point; jumps and the other obstacles cover fewer cells per
-        point). Over k turns, the stamina spent is at most s + 2k (the runner starts with s and
-        gets back at most 2 per turn, with a rest). So k turns cover at most
-        k + 2 * (s + 2k) = 5k + 2s cells, which gives k >= (d - 2s) / 5.
-        Taking the max with the count (h_admissible_1) keeps the better of two lower bounds."""
-        return max(self.h_admissible_1(state), self._max_min(state, self._turns_by_stamina))
 
     # --- 4. BFS turn distance -----------------------------------------------------
     # Relaxed problem. Kept: the real map (walls, pits, heights) and the real move rules

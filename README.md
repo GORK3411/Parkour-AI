@@ -35,7 +35,7 @@ Run every script from the repository root, because the modules import each other
 | Search heuristics, admissibility and consistency checks | `problems/search/heuristics.py` | Done |
 | Heuristic comparison (A* with each heuristic vs UCS) | `compare_heuristics.py` | Done: `python compare_heuristics.py [--configs ...]` |
 | Tests: rules and search (game, MDP, RL are skipped TODO placeholders) | `tests/` | Done: `python -m pytest` (see [TESTING.md](TESTING.md)) |
-| Experiments: search tables and figures (game, MDP, RL, comparison are TODO) | `experiments.py` | Done for search: `python experiments.py` writes `results/` |
+| Experiments: search tables and figures (game, MDP, RL are empty files for now) | `experiments/` | Done for search: `python experiments/experiment_search.py` writes `results/` |
 | Game, MDP, RL lenses | | Not started |
 
 

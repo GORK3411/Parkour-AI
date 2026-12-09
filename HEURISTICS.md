@@ -7,7 +7,6 @@ the `Heuristics` class. They are used by greedy and A* (`--heuristic` flag in [d
 |---|---|---|---|
 | `h_admissible_1` | Count of checkpoints left | Yes | Yes |
 | `h_admissible_2` | Distance / max cells per turn | Yes | Yes |
-| `h_admissible_3` | Distance after spending stamina, / 5 (and at least the count) | Yes | Yes |
 | `h_admissible_4` | Min turns on the real map, by BFS (and at least the count) | Yes | Yes |
 | `h_inadmissible` | Sum of raw distances in cells | **No** | **No** |
 
@@ -20,7 +19,7 @@ the `Heuristics` class. They are used by greedy and A* (`--heuristic` flag in [d
 - **Consistent:** `h(s) ≤ c(s, a, s') + h(s')` on every edge, and `h(goal) = 0`.
   A* with a **closed set** (our `graph_search`) needs this to stay optimal. Consistent implies
   admissible.
-- Every heuristic here is a **relaxation**. `h_admissible_1/2/3` ignore heights, walls, pits and
+- Every heuristic here is a **relaxation**. `h_admissible_1/2` ignore heights, walls, pits and
   the other runners, and keep only how far a runner can get per turn. `h_admissible_4` keeps the
   real map and moves, and drops stamina limits, the other runners and the checkpoint order.
 
@@ -48,7 +47,7 @@ If jumps ever become orthogonal only, change `distance()` to return `manhattan(a
 
 ### The "max over checkpoints, min over runners" pattern
 
-`h_admissible_2`, `h_admissible_3` and `h_admissible_4` all have this shape:
+`h_admissible_2` and `h_admissible_4` both have this shape:
 
 ```
 h(s) = max over unvisited checkpoints c  of  min over runners r  of  turns(r, c)
@@ -85,7 +84,7 @@ admissible: a runner mid-chain standing on the last checkpoint needs exactly 1 m
 (`END_TURN`), but `1 + 1 = 2` would over-estimate.
 
 **Strength.** Very weak: it ignores distance completely, so with 1 checkpoint it is 1 everywhere.
-Its value is that it is trivially correct and can be combined with others (see `h_admissible_3`).
+Its value is that it is trivially correct and can be combined with others (see `h_admissible_4`).
 
 ---
 
@@ -133,59 +132,7 @@ bars chain.
 
 ---
 
-## 3. `h_admissible_3`: stamina distance
-
-```
-turns(r, c) = max(0, ceil((d(r, c) − 2 · s_r) / 5))
-
-h3(s) = max( h1(s),  max over unvisited c of min over runners r of turns(r, c) )
-```
-
-**Relaxation:** cells are bought with stamina at the best rate (bars), plus 1 free cell per turn,
-and stamina comes back at the best rate (rest).
-
-**Why 5 cells per turn.**
-- A turn covers at most `1 + 2 · (stamina spent)` cells: walk or drop gives 1 free cell, bars give
-  2 cells per point, and jumps and the other obstacles give fewer cells per point.
-- Over `k` turns the runner spends at most `s + 2k` stamina: it starts with `s` and gets back at
-  most 2 per turn (a rest).
-- So `k` turns cover at most `k + 2 · (s + 2k) = 5k + 2s` cells, which gives `k ≥ (d − 2s) / 5`:
-  **admissible**.
-
-The max with `h1` keeps the better of two lower bounds (the max of admissible heuristics is
-admissible). So `h3 ≥ h1` always.
-
-**Why consistent.** Look at how `d − 2s` changes for the acting runner:
-
-| Action | Cost | Change of `d − 2s` |
-|---|---|---|
-| Bars | 0 | `d −2`, `s −1` → `+0` |
-| Low wall | 0 | `d −1`, `s −1` → `+1` |
-| High wall | 0 | `d −1`, `s −2` → `+3` |
-| Walk / drop (then +1 stamina) | 1 | at least `−1 − 2 = −3` |
-| Rest (+2 stamina) | 1 | `−4` |
-| `END_TURN` (+1 stamina) | 1 | `−2` |
-| Jump of `k` cells (pays at least `2k − 1`, then +1) | 1 | at least `−k + 2(2k − 2) ≥ 0` for `k ≥ 2` |
-
-Obstacles never lower `d − 2s`, and a turn-ending action lowers it by at most 5, so
-`ceil((d − 2s) / 5)` drops by at most 1 per unit of cost. The stamina cap only makes `s` smaller,
-which never helps `h` drop. `h1` is consistent too, and the max of two consistent heuristics is
-consistent.
-
-Note there is **no +1 in mid-turn states** here: the `h1` part already accounts for the owed
-`END_TURN` when the runner is mid-chain on the last checkpoint (it is not done yet, so `h1 = 1`).
-
-**When it would break.** These bounds use rule constants, not config values (`MAX_JUMP_DROP`,
-`CELLS_PER_STAMINA`, `FREE_CELLS_PER_TURN`, `MAX_GAIN_PER_TURN` at the top of the file). If the
-rules change (bars moving 3 cells, rest giving +3, a jump allowed to land 2 levels lower…),
-update those constants or the heuristics may over-estimate.
-
-**Strength.** Uses the current stamina, which `h2` ignores. Neither `h2` nor `h3` dominates the
-other: `h2` is tighter when `max_stamina` is small, `h3` when it is large.
-
----
-
-## 4. `h_inadmissible`: raw distance
+## 3. `h_inadmissible`: raw distance
 
 ```
 h_bad(s) = sum over unvisited c of min over runners r of d(r, c)      (in cells)
@@ -205,13 +152,13 @@ runner on `(0, 0)` with stamina 3, checkpoint `(0, 5)`.
 - `5 > 2`: it over-estimates.
 
 Since it is not admissible, it is not consistent either. A* with it can return a non-optimal
-path, but it usually expands far fewer states. `python experiments.py search` shows both on
+path, but it usually expands far fewer states. `python experiments/experiment_search.py` shows both on
 the experiment maps (`results/search_*_algorithms.csv`): on the medium map A* with it finds
 cost 20 instead of 18 but expands 303 states instead of about 3,300.
 
 ---
 
-## 5. `h_admissible_4`: BFS turn distance
+## 4. `h_admissible_4`: BFS turn distance
 
 ```
 T_r(c, x)   = min number of turns for runner r to end a turn on c, starting on cell x,
@@ -290,11 +237,11 @@ the max of consistent heuristics is consistent.
 so it knows that a checkpoint 2 cells away behind a wall may take 4 turns. Measured with
 `python compare_heuristics.py` (states expanded by A*, cost always equal to UCS):
 
-| Map | UCS | best of `h1/h2/h3` | `h4` | precomputation |
+| Map | UCS | best of `h1/h2` | `h4` | precomputation |
 |---|---|---|---|---|
 | `search_small.json` (5×5) | 326 | 302 | 217 | 3 ms, 142 edges, BFS visits 44 cells |
-| `search_medium.json` (8×8) | 3,845 | 3,308 | 2,303 | 8 ms, 388 edges, BFS visits 216 cells |
-| `search_large.json` (12×12) | 23,465 | 21,211 | 16,140 | 23 ms, 1,110 edges, BFS visits 645 cells |
+| `search_medium.json` (8×8) | 3,845 | 3,309 | 2,303 | 8 ms, 388 edges, BFS visits 216 cells |
+| `search_large.json` (12×12) | 23,465 | 21,339 | 16,140 | 23 ms, 1,110 edges, BFS visits 645 cells |
 | `config_demo.json` (5×5, 2 runners) | 1,009 | 554 | 125 | 8 ms, 2 tables, BFS visits 44 cells |
 
 The precomputation costs a few milliseconds and is paid once. What still limits `h4` is the
@@ -316,14 +263,14 @@ a much harder relaxed problem to solve.
 
 Both checks return an empty list when the property holds.
 
-On the experiment maps, [experiments.py](experiments.py) checks **every** reachable state
+On the experiment maps, [experiments/experiment_search.py](experiments/experiment_search.py) checks **every** reachable state
 instead of a sample: it computes `h*` for all states at once (Dijkstra backwards from the
 goals) and writes `results/search_<instance>_heuristic_checks.csv`.
 
 Tests in [tests/test_search.py](tests/test_search.py) (see [TESTING.md](TESTING.md)):
 
 - every heuristic is 0 in every goal state;
-- `h_admissible_1/2/3/4` pass `check_admissible` and `check_consistent` on the test map, with 1 and with 2 runners;
+- `h_admissible_1/2/4` pass `check_admissible` and `check_consistent` on the test map, with 1 and with 2 runners;
 - A* with each admissible heuristic finds the same cost as UCS;
 - `h_admissible_4` matches hand-computed values (2 at the start, which is `h*`; 1 mid-chain),
   and is never below `h_admissible_1`;

@@ -21,7 +21,7 @@ from problems.search.heuristics import Heuristics, reachable_states
 from problems.search.search_problem import SearchProblem, checkpoints_from_grid, graph_search
 
 DEFAULT_CONFIGS = ["config.json", "config_complex.json"]
-HEURISTICS = ["h_admissible_1", "h_admissible_2", "h_admissible_3", "h_admissible_4",
+HEURISTICS = ["h_admissible_1", "h_admissible_2", "h_admissible_4",
               "h_inadmissible"]
 
 

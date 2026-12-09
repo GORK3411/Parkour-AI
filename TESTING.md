@@ -45,7 +45,7 @@ python -m pytest -x                                      # stop at the first fai
 
 Tests only check correctness: they write no files. Each test file uses its own small map in
 `tests/configs/`, small enough that every expected answer is worked out by hand. These maps are
-never used by `experiments.py`, and the experiment maps (`search_small/medium/large.json`) are
+never used by the scripts in `experiments/`, and the experiment maps (`search_small/medium/large.json`) are
 never used by the tests.
 
 | File | Map | What it checks |
@@ -85,8 +85,7 @@ lists on the same map.
 ## 4. Experiments (not tests)
 
 ```bash
-python experiments.py            # every lens
-python experiments.py search     # one lens: search | game | mdp | rl | compare
+python experiments/experiment_search.py   # search lens (game, MDP, RL: empty files for now)
 ```
 
 Regenerates every table (CSV + Markdown) and figure (PNG) of the report into `results/`

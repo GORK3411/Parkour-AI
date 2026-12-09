@@ -1,16 +1,22 @@
 """Tests for the search lens: graph search (DFS, BFS, UCS, greedy, A*) and the heuristics.
 
-Only map: tests/configs/search_test.json (2 x 6, 1 runner, 1 checkpoint at (0,5)).
+Only map: tests/configs/search_test.json (3 x 6, 1 runner, 1 checkpoint G at (1,5)).
 
-    heights   c0 c1 c2 c3 c4 c5          bars on (0,1)-(0,2) and (0,3)-(0,4),
-       r0      1  1  .  1  .  G          over the pits (0,2) and (0,4)
-       r1      1  1  1  1  1  1          runner starts on (0,0) with 3 stamina (max 3)
+    heights   c0 c1 c2 c3 c4 c5          bars:      (0,1)-(0,2), (0,3)-(0,4), (1,0)-(1,1)
+       r0      1  1  .  1  .  1          low walls: every edge of row 2,
+       r1      S  1  1  2  .  G                     (1,0)-(2,0) and (1,5)-(2,5)
+       r2      1  1  1  1  1  1          . = pit;  S = start (1,0), 3 stamina (max 3)
 
-Optimal cost = 2 turns, by hand: walk to (0,1) (turn 1), then bars to (0,3), bars to (0,5),
-END_TURN (turn 2). It cannot be 1: (0,0) has no obstacle, and a walk or a jump cannot cover
-the 5 cells in one turn.
+Optimal cost = 3 turns, by hand:
+  turn 1: bars to (1,2) (1 stamina), high wall up to (1,3) (2 stamina), END_TURN -> 0 + 1 = 1;
+  turn 2: rest -> 1 + 2 = 3;
+  turn 3: jump (1,3) -> (1,5), 2 cells from height 2 down to 1: 2 * 2 - 1 = 3 stamina.
+It cannot be 2: after the chain to (1,3) at most 1 stamina is left, too little for the jump,
+and the one-chain route through row 2 needs 7 low walls (7 stamina).
+How the optimal cost changes with stamina is tested in its own section (stamina sweep).
 
-Two more problems are built in code from the same map (no other config file):
+More problems are built in code from the same map (no other config file):
+  - the same runner with another stamina, for the stamina sweep;
   - a 2-runner problem (the second runner has other stats), for the heuristics;
   - problems with other checkpoint lists, for the edge cases (start on the goal, unreachable goal).
 
@@ -34,10 +40,10 @@ from problems.search.search_problem import SearchProblem, checkpoints_from_grid,
 from problems.search.search_state import SearchState
 
 CONFIG = Path(__file__).parent / "configs" / "search_test.json"
-OPTIMAL_COST = 2
+OPTIMAL_COST = 3
 SAMPLE = 300   # most states compared with UCS in check_admissible (fixed seed inside)
 
-ADMISSIBLE = ["h_admissible_1", "h_admissible_2", "h_admissible_3", "h_admissible_4"]
+ADMISSIBLE = ["h_admissible_1", "h_admissible_2", "h_admissible_4"]
 ALL_HEURISTICS = ADMISSIBLE + ["h_inadmissible"]
 
 WORLD, RUNNERS, _ = rules.load_config(str(CONFIG))
@@ -49,10 +55,16 @@ def make_problem(checkpoints=None, runners=None) -> SearchProblem:
                          checkpoints if checkpoints is not None else checkpoints_from_grid(WORLD))
 
 
+def with_stamina(stamina: int) -> SearchProblem:
+    """The test problem with the runner's stamina AND max stamina both set to `stamina`
+    (stamina can never be above max_stamina)."""
+    return make_problem(runners=[replace(RUNNERS[0], stamina=stamina, max_stamina=stamina)])
+
+
 def two_runner_problem() -> SearchProblem:
-    """Same map, plus a second runner on (1,0) with less stamina (max 1), so that the
+    """Same map, plus a second runner on (0,0) with less stamina (max 1), so that the
     heuristics' per-runner bounds (min over runners, D_r per runner) are exercised."""
-    second = replace(RUNNERS[0], start=(1, 0), stamina=1, max_stamina=1)
+    second = replace(RUNNERS[0], start=(0, 0), stamina=1, max_stamina=1)
     return make_problem(runners=RUNNERS + [second])
 
 
@@ -90,7 +102,7 @@ def fringes(problem: SearchProblem) -> dict:
 # Optimal cost (required by the brief)
 # =============================================================================
 def test_the_map_has_one_checkpoint():
-    assert make_problem().checkpoints == [(0, 5)]
+    assert make_problem().checkpoints == [(1, 5)]
 
 
 def test_exhaustive_solver_finds_the_hand_computed_cost():
@@ -133,6 +145,39 @@ def test_path_cost_counts_turns():
 
 
 # =============================================================================
+# Stamina sweep: same map and start, stamina = max stamina = s
+# =============================================================================
+# (stamina, optimal cost), worked out by hand:
+#   4 -> 3: the same plan as with 3 stamina. The chain to (1,3) costs 3, so 1 + 1 = 2
+#           is left after END_TURN: too little for the jump (3), so a rest is needed.
+#   6 -> 2: the chain to (1,3) leaves 3 + 1 = 4 stamina, enough to jump to (1,5) on turn 2.
+#           It cannot be 1: the only one-turn route is the 7 low walls below.
+#   10 -> 1: one chain of 7 low walls: down to (2,0), along row 2 to (2,5), up to (1,5),
+#           then END_TURN. 7 stamina <= 10.
+STAMINA_COSTS = [(4, 3), (6, 2), (10, 1)]
+
+
+@pytest.mark.parametrize("stamina, cost", STAMINA_COSTS)
+def test_exhaustive_cost_by_stamina(stamina, cost):
+    """The independent solver confirms the hand-computed costs."""
+    assert exhaustive_cost(with_stamina(stamina)) == cost
+
+
+@pytest.mark.parametrize("stamina, cost", STAMINA_COSTS)
+def test_ucs_cost_by_stamina(stamina, cost):
+    goal, _ = graph_search(with_stamina(stamina), UCSFringe())
+    assert goal.g == cost
+
+
+@pytest.mark.parametrize("name", ADMISSIBLE)
+@pytest.mark.parametrize("stamina, cost", STAMINA_COSTS)
+def test_astar_cost_by_stamina(stamina, cost, name):
+    problem = with_stamina(stamina)
+    goal, _ = graph_search(problem, AStarFringe(getattr(Heuristics(problem), name)))
+    assert goal.g == cost
+
+
+# =============================================================================
 # Edge cases
 # =============================================================================
 def test_start_already_on_the_goal():
@@ -160,42 +205,44 @@ def test_unreachable_goal():
 # Heuristics: values worked out by hand
 # =============================================================================
 def test_heuristic_values_at_the_start():
-    """Runner on (0,0), 3 stamina (max 3), checkpoint (0,5), d = 5 (Chebyshev).
+    """Runner on (1,0), 3 stamina (max 3), checkpoint (1,5), d = 5 (Chebyshev).
     h1 = 1 checkpoint left.
     h2 = ceil(5 / D) with D = max(jump_length + 1, 2 * max_stamina) = max(3, 6) = 6  -> 1.
-    h3 = max(h1, ceil((5 - 2 * 3) / 5) -> 0) = 1.
     h_inadmissible = 5 cells."""
     problem = make_problem()
     hs, start = Heuristics(problem), problem.initial_state()
     assert [hs.h_admissible_1(start), hs.h_admissible_2(start),
-            hs.h_admissible_3(start), hs.h_inadmissible(start)] == [1, 1, 1, 5]
+            hs.h_inadmissible(start)] == [1, 1, 5]
 
 
 def test_heuristic_values_mid_chain():
-    """Mid-chain on (0,3) with 2 stamina: one more bars + END_TURN = 1 turn left (h* = 1).
-    h2 mid-turn term = 1 + ceil(max(0, 2 - 2 * 2) / 6) = 1."""
+    """Mid-chain on (1,2) after the bars, 2 stamina left: high wall to (1,3) + END_TURN,
+    rest, jump = 3 turns left (h* = 3), as from the start.
+    h2 mid-turn term = 1 + ceil(max(0, 3 - 2 * 2) / 6) = 1 (d = 3 from (1,2))."""
     problem = make_problem()
     hs = Heuristics(problem)
-    state = SearchState(runners=(PlayerState((0, 3), 2, chain=1),))
-    assert true_cost(problem, state) == 1
-    assert [hs.h_admissible_1(state), hs.h_admissible_2(state), hs.h_admissible_3(state)] == [1, 1, 1]
+    state = SearchState(runners=(PlayerState((1, 2), 2, chain=1),))
+    assert true_cost(problem, state) == 3
+    assert [hs.h_admissible_1(state), hs.h_admissible_2(state)] == [1, 1]
 
 
 def test_bfs_turn_distance_values():
-    """h_admissible_4 uses the real map, so here it is exact (= h*).
-    Start (0,0): one turn ends on (0,0) (rest), (0,1) or (1,0) (walk); the jump along row 0
-    is stopped by the bars. From (0,1), bars + bars + END_TURN ends on (0,5): 2 turns.
-    Mid-chain on (0,3) with 2 stamina: the turn can end on (0,3) or, after one more bars,
-    on (0,5): 1 + 0 = 1.
+    """h_admissible_4 uses the real map but starts every turn with FULL stamina (3).
+    Start (1,0): turn 1 can end on (1,3) (bars + high wall, 3 stamina); from (1,3) with full
+    stamina the jump to (1,5) (3 stamina) is turn 2. So h4 = 2, below h* = 3: the relaxation
+    skips the rest the real runner needs (only 1 stamina left after the chain).
+    Mid-chain on (1,2) with 2 stamina: the turn can end on (1,2) or, after the high wall,
+    on (1,3): 1 + min(table[(1,2)] = 2, table[(1,3)] = 1) = 2.
     Mid-chain on the checkpoint itself: END_TURN is still owed, so 1 (not 0)."""
     problem = make_problem()
     hs = Heuristics(problem)
     start = problem.initial_state()
-    on_bars = SearchState(runners=(PlayerState((0, 3), 2, chain=1),))
-    on_goal_mid_chain = SearchState(runners=(PlayerState((0, 5), 1, chain=1),))
-    assert hs.h_admissible_4(start) == true_cost(problem, start) == OPTIMAL_COST
-    assert hs.turn_end_cells(0, on_bars.current) == {(0, 3), (0, 5)}
-    assert hs.h_admissible_4(on_bars) == 1
+    after_bars = SearchState(runners=(PlayerState((1, 2), 2, chain=1),))
+    on_goal_mid_chain = SearchState(runners=(PlayerState((1, 5), 0, chain=1),))
+    assert hs.h_admissible_4(start) == 2
+    assert true_cost(problem, start) == OPTIMAL_COST
+    assert hs.turn_end_cells(0, after_bars.current) == {(1, 2), (1, 3)}
+    assert hs.h_admissible_4(after_bars) == 2
     assert hs.h_admissible_4(on_goal_mid_chain) == 1
 
 
@@ -237,14 +284,14 @@ def test_bfs_turn_distance_dominates_the_count(problem):
 def test_bfs_turn_distance_shares_tables_between_identical_runners():
     """Two runners with the same movement stats share one table; the 2-runner problem's
     second runner has another max_stamina, so it gets its own."""
-    same = make_problem(runners=RUNNERS + [replace(RUNNERS[0], start=(1, 0))])
+    same = make_problem(runners=RUNNERS + [replace(RUNNERS[0], start=(0, 0))])
     assert Heuristics(same).precompute_turn_tables()["tables"] == 1
     assert Heuristics(two_runner_problem()).precompute_turn_tables()["tables"] == 2
 
 
 def test_inadmissible_counterexample():
-    """The start state: h_inadmissible counts 5 cells, but 2 turns are enough
-    (walk, then a bars chain covers 4 cells in one turn)."""
+    """The start state: h_inadmissible counts 5 cells, but 3 turns are enough
+    (one chain covers 3 cells, then a 2-cell jump). With 10 stamina it is even 1 turn."""
     problem = make_problem()
     start = problem.initial_state()
     assert Heuristics(problem).h_inadmissible(start) == 5

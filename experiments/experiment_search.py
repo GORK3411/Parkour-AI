@@ -1,4 +1,4 @@
-"""Experiments: regenerate every table and figure of the report, from scratch.
+"""Search experiments: regenerate every table and figure of the search lens, from scratch.
 
 Fixed configs and fixed seeds, so every run gives the same output. The only exceptions are the
 `time_ms` and `h4_precompute_ms` columns (wall-clock time depends on the machine); every other
@@ -9,17 +9,12 @@ Everything is written to results/ (created if missing, ignored by git):
   - figures as PNG.
 
 Usage, from the repository root:
-    python experiments.py                  # every lens
-    python experiments.py search           # one lens: search | game | mdp | rl | compare
-    python experiments.py search mdp      # several lenses
-    python experiments.py --out my_results
+    python experiments/experiment_search.py
+    python experiments/experiment_search.py --out my_results
 
-Configs: only search_small.json, search_medium.json and search_large.json (the search lens).
+Configs: only search_small.json, search_medium.json and search_large.json.
 The test map tests/configs/search_test.json is never used here, and these maps are never used
 by the tests.
-
-Only the search lens exists so far. The game, MDP, RL and cross-lens parts are TODO functions
-that print what they will produce once their lens is written.
 """
 from __future__ import annotations
 
@@ -28,9 +23,15 @@ import heapq
 import math
 import pathlib
 import random
+import sys
 import time
 from collections import deque
 from itertools import count
+
+# This script lives in experiments/: put the repository root on the import path so that
+# `rules` and `problems` can be imported, and read the configs from there.
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
 
 import matplotlib
 matplotlib.use("Agg")                # draw to files only, never open a window
@@ -50,10 +51,9 @@ from problems.search.search_state import SearchState
 # Fixed settings: seeds, configs, sizes. Change them here and only here.
 # =============================================================================
 SEED = 0             # every random choice in the experiments uses this seed
-random.seed(SEED)    # the search lens is deterministic; set anyway for the lenses to come
+random.seed(SEED)    # the search lens is deterministic; set anyway, in case randomness is added
 np.random.seed(SEED)
 
-ROOT = pathlib.Path(__file__).parent
 DEFAULT_OUT = "results"
 
 # Search: instance name -> config file (repository root)
@@ -62,12 +62,9 @@ SEARCH_INSTANCES = {
     "medium": "search_medium.json",
     "large": "search_large.json",
 }
-HEURISTICS = ["h_admissible_1", "h_admissible_2", "h_admissible_3", "h_admissible_4",
+HEURISTICS = ["h_admissible_1", "h_admissible_2", "h_admissible_4",
               "h_inadmissible"]
 INADMISSIBLE = "h_inadmissible"
-
-# Game (TODO, used once the game lens exists)
-GAMES_PER_CELL = 30  # the brief asks for at least 30 games per cell of the 2 x 2 experiment
 
 # Figures: one colour for A*, a neutral grey for the other strategies, recessive text and grid
 COLOR_ASTAR = "#257de0"
@@ -358,74 +355,14 @@ def search_experiments(out: pathlib.Path) -> None:
     plot_expanded(results, out)
 
 
-# =============================================================================
-# Lenses not written yet
-# =============================================================================
-def game_experiments(out: pathlib.Path) -> None:
-    """TODO (game lens not implemented yet). Will write:
-      game_2x2.csv / .md      win rate of our runner agent in each cell of
-                              {agent assumes optimal, assumes random opponent}
-                              x {opponent is optimal, is random}, GAMES_PER_CELL games per cell,
-                              opponent moves sampled with a numpy Generator seeded with SEED
-      game_node_counts.csv    nodes expanded by minimax vs alpha-beta, per depth
-      game_node_counts.png    the same as a figure
-    """
-    print("game: TODO, the game lens (problems/game) is not implemented yet; nothing written")
-
-
-def mdp_experiments(out: pathlib.Path) -> None:
-    """TODO (MDP lens not implemented yet). Will write:
-      mdp_convergence.png       max |V_k+1 - V_k| per iteration for VI, policy changes per
-                                iteration for PI
-      mdp_policy.png            the optimal policy drawn on the map
-      mdp_sweep_<param>.csv/png a sweep of at least one parameter (noise, living reward, gamma)
-      mdp_plan_vs_policy.csv    the search plan executed in the stochastic world vs the MDP policy,
-                                success rate and mean turns over seeded episodes
-    """
-    print("mdp: TODO, the MDP lens (problems/mdp) is not implemented yet; nothing written")
-
-
-def rl_experiments(out: pathlib.Path) -> None:
-    """TODO (RL lens, bonus, not implemented yet). Will write:
-      rl_learning_curve.png     return per episode (moving average) of Q-learning, seeded
-      rl_vs_vi.csv              Q-learning greedy policy vs value-iteration policy: agreement,
-                                success rate, mean turns
-    """
-    print("rl: TODO, the RL lens is not implemented yet; nothing written")
-
-
-def compare_experiments(out: pathlib.Path) -> None:
-    """TODO (needs the game and MDP lenses). Will write:
-      compare_lenses.csv / .md  what search, game, MDP (and RL) decide in the same situation,
-                                side by side, and what each one misses
-    """
-    print("compare: TODO, needs the game and MDP lenses; nothing written")
-
-
-LENSES = {
-    "search": search_experiments,
-    "game": game_experiments,
-    "mdp": mdp_experiments,
-    "rl": rl_experiments,
-    "compare": compare_experiments,
-}
-
-
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="Regenerate every table and figure of the report.")
-    # No `choices=` here: with nargs="*" some Python versions reject the empty list.
-    parser.add_argument("lenses", nargs="*", metavar="lens",
-                        help=f"lenses to run, among {', '.join(LENSES)} (default: all of them)")
+    parser = argparse.ArgumentParser(description="Regenerate every table and figure of the search lens.")
     parser.add_argument("--out", default=DEFAULT_OUT, help=f"output folder (default: {DEFAULT_OUT})")
     args = parser.parse_args(argv)
-    unknown = [lens for lens in args.lenses if lens not in LENSES]
-    if unknown:
-        parser.error(f"unknown lens {', '.join(unknown)}; choose from {', '.join(LENSES)}")
 
     out = pathlib.Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    for lens in args.lenses or list(LENSES):
-        LENSES[lens](out)
+    search_experiments(out)
     print(f"done: results in {out.resolve()}")
 
 
