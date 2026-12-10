@@ -50,7 +50,7 @@ Runs one strategy of the generic graph search and shows the path it finds.
 | Flag | Choices | Default | Meaning |
 |---|---|---|---|
 | `--algo` | `dfs`, `bfs`, `ucs`, `greedy`, `astar` | `astar` | Search strategy |
-| `--heuristic` | `h_admissible_1`, `h_admissible_2`, `h_admissible_4`, `h_inadmissible` | `h_admissible_2` | Heuristic. Used only by `greedy` and `astar`; ignored by the others. |
+| `--heuristic` | `h_admissible_1`, `h_admissible_2`, `h_admissible_3`, `h_inadmissible` | `h_admissible_2` | Heuristic. Used only by `greedy` and `astar`; ignored by the others. |
 
 The heuristics are explained in [HEURISTICS.md](HEURISTICS.md):
 
@@ -58,7 +58,7 @@ The heuristics are explained in [HEURISTICS.md](HEURISTICS.md):
 |---|---|---|
 | `h_admissible_1` | Number of checkpoints left | Yes |
 | `h_admissible_2` | Distance / max cells per turn | Yes |
-| `h_admissible_4` | Min turns on the real map, by BFS | Yes |
+| `h_admissible_3` | Min turns on the real map, by BFS | Yes |
 | `h_inadmissible` | Sum of raw distances in cells | **No** |
 
 ### Examples
@@ -74,7 +74,7 @@ python demo.py search --config search_small.json --algo ucs
 
 # A* with each heuristic
 python demo.py search --config search_medium.json --algo astar --heuristic h_admissible_1
-python demo.py search --config search_medium.json --algo astar --heuristic h_admissible_4
+python demo.py search --config search_medium.json --algo astar --heuristic h_admissible_3
 
 # The inadmissible heuristic: compare its cost with UCS to see it lose optimality
 python demo.py search --config search_medium.json --algo astar --heuristic h_inadmissible

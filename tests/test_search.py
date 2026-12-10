@@ -43,7 +43,7 @@ CONFIG = Path(__file__).parent / "configs" / "search_test.json"
 OPTIMAL_COST = 3
 SAMPLE = 300   # most states compared with UCS in check_admissible (fixed seed inside)
 
-ADMISSIBLE = ["h_admissible_1", "h_admissible_2", "h_admissible_4"]
+ADMISSIBLE = ["h_admissible_1", "h_admissible_2", "h_admissible_3"]
 ALL_HEURISTICS = ADMISSIBLE + ["h_inadmissible"]
 
 WORLD, RUNNERS, _ = rules.load_config(str(CONFIG))
@@ -227,7 +227,7 @@ def test_heuristic_values_mid_chain():
 
 
 def test_bfs_turn_distance_values():
-    """h_admissible_4 uses the real map but starts every turn with FULL stamina (3).
+    """h_admissible_3 uses the real map but starts every turn with FULL stamina (3).
     Start (1,0): turn 1 can end on (1,3) (bars + high wall, 3 stamina); from (1,3) with full
     stamina the jump to (1,5) (3 stamina) is turn 2. So h4 = 2, below h* = 3: the relaxation
     skips the rest the real runner needs (only 1 stamina left after the chain).
@@ -239,11 +239,11 @@ def test_bfs_turn_distance_values():
     start = problem.initial_state()
     after_bars = SearchState(runners=(PlayerState((1, 2), 2, chain=1),))
     on_goal_mid_chain = SearchState(runners=(PlayerState((1, 5), 0, chain=1),))
-    assert hs.h_admissible_4(start) == 2
+    assert hs.h_admissible_3(start) == 2
     assert true_cost(problem, start) == OPTIMAL_COST
     assert hs.turn_end_cells(0, after_bars.current) == {(1, 2), (1, 3)}
-    assert hs.h_admissible_4(after_bars) == 2
-    assert hs.h_admissible_4(on_goal_mid_chain) == 1
+    assert hs.h_admissible_3(after_bars) == 2
+    assert hs.h_admissible_3(on_goal_mid_chain) == 1
 
 
 # =============================================================================
@@ -276,9 +276,9 @@ def test_consistent(problem, name):
 
 
 def test_bfs_turn_distance_dominates_the_count(problem):
-    """h_admissible_4 = max(h_admissible_1, table part), so it is never below the count."""
+    """h_admissible_3 = max(h_admissible_1, table part), so it is never below the count."""
     hs = Heuristics(problem)
-    assert all(hs.h_admissible_4(s) >= hs.h_admissible_1(s) for s in reachable_states(problem))
+    assert all(hs.h_admissible_3(s) >= hs.h_admissible_1(s) for s in reachable_states(problem))
 
 
 def test_bfs_turn_distance_shares_tables_between_identical_runners():

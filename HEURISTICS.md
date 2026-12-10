@@ -7,7 +7,7 @@ the `Heuristics` class. They are used by greedy and A* (`--heuristic` flag in [d
 |---|---|---|---|
 | `h_admissible_1` | Count of checkpoints left | Yes | Yes |
 | `h_admissible_2` | Distance / max cells per turn | Yes | Yes |
-| `h_admissible_4` | Min turns on the real map, by BFS (and at least the count) | Yes | Yes |
+| `h_admissible_3` | Min turns on the real map, by BFS (and at least the count) | Yes | Yes |
 | `h_inadmissible` | Sum of raw distances in cells | **No** | **No** |
 
 ## Reminders
@@ -20,7 +20,7 @@ the `Heuristics` class. They are used by greedy and A* (`--heuristic` flag in [d
   A* with a **closed set** (our `graph_search`) needs this to stay optimal. Consistent implies
   admissible.
 - Every heuristic here is a **relaxation**. `h_admissible_1/2` ignore heights, walls, pits and
-  the other runners, and keep only how far a runner can get per turn. `h_admissible_4` keeps the
+  the other runners, and keep only how far a runner can get per turn. `h_admissible_3` keeps the
   real map and moves, and drops stamina limits, the other runners and the checkpoint order.
 
 ### Notation
@@ -47,7 +47,7 @@ If jumps ever become orthogonal only, change `distance()` to return `manhattan(a
 
 ### The "max over checkpoints, min over runners" pattern
 
-`h_admissible_2` and `h_admissible_4` both have this shape:
+`h_admissible_2` and `h_admissible_3` both have this shape:
 
 ```
 h(s) = max over unvisited checkpoints c  of  min over runners r  of  turns(r, c)
@@ -84,7 +84,7 @@ admissible: a runner mid-chain standing on the last checkpoint needs exactly 1 m
 (`END_TURN`), but `1 + 1 = 2` would over-estimate.
 
 **Strength.** Very weak: it ignores distance completely, so with 1 checkpoint it is 1 everywhere.
-Its value is that it is trivially correct and can be combined with others (see `h_admissible_4`).
+Its value is that it is trivially correct and can be combined with others (see `h_admissible_3`).
 
 ---
 
@@ -158,21 +158,35 @@ cost 20 instead of 18 but expands 303 states instead of about 3,300.
 
 ---
 
-## 4. `h_admissible_4`: BFS turn distance
+## 4. `h_admissible_3`: BFS turn distance
 
 ```
-T_r(c, x)   = min number of turns for runner r to end a turn on c, starting on cell x,
-              in the relaxed problem below (precomputed by BFS, math.inf if impossible)
-E_r(x, s)   = the cells where runner r, mid-turn on x with stamina s, can end this turn
-              (the rest of the chain, then END_TURN; x itself is always in it)
-
 not mid-turn:  turns(r, c) = T_r(c, pos_r)
 mid-turn:      turns(r, c) = 1 + min over B in E_r(pos_r, s_r) of T_r(c, B)
 
-h4(s) = max( h1(s),  max over unvisited c of min over runners r of turns(r, c) )
+h3(s) = max( h1(s),  max over unvisited c of min over runners r of turns(r, c) )
 ```
 
-`h4 = math.inf` when no runner can reach some checkpoint (the goal is then unreachable).
+### Notation
+
+| Symbol | Meaning |
+|---|---|
+| `r` | A runner |
+| `c` | An unvisited checkpoint (a cell) |
+| `x` | Any non-pit cell of the map |
+| `pos_r` | Runner `r`'s current cell |
+| `s_r` | Runner `r`'s current stamina (as in the general notation) |
+| `T_r(c, x)` | The min number of turns runner `r` needs to **end a turn** on `c`, starting from cell `x` with full stamina, in the relaxed problem below. Read from the BFS tables; `0` if `x = c`; `math.inf` if `c` cannot be reached from `x` |
+| `E_r(x, s)` | The set of cells where runner `r` can **end the current turn** when it is mid-turn on `x` with stamina `s`: every cell the rest of the chain can reach, followed by `END_TURN`. `x` itself is always in it (`END_TURN` right away) |
+| `B` | One cell of `E_r(pos_r, s_r)`: a cell where the current turn could end |
+| `turns(r, c)` | The lower bound on the turns runner `r` needs to complete `c` |
+| `1 +` (mid-turn) | The `END_TURN` still owed: the rest of the chain costs 0, then ending the turn costs 1 |
+| `h1(s)` | `h_admissible_1`, the number of unvisited checkpoints |
+
+So the mid-turn line reads: "end the current turn (cost 1) on the best cell `B` the chain can
+still reach, then follow the table from `B` to `c`".
+
+`h3 = math.inf` when no runner can reach some checkpoint (the goal is then unreachable).
 
 **Relaxed problem.**
 - **Kept:** the real map (walls, pits, heights) and the real move rules (walk, drop, jump,
@@ -237,14 +251,14 @@ the max of consistent heuristics is consistent.
 so it knows that a checkpoint 2 cells away behind a wall may take 4 turns. Measured with
 `python compare_heuristics.py` (states expanded by A*, cost always equal to UCS):
 
-| Map | UCS | best of `h1/h2` | `h4` | precomputation |
+| Map | UCS | best of `h1/h2` | `h3` | precomputation |
 |---|---|---|---|---|
 | `search_small.json` (5×5) | 326 | 302 | 217 | 3 ms, 142 edges, BFS visits 44 cells |
 | `search_medium.json` (8×8) | 3,845 | 3,309 | 2,303 | 8 ms, 388 edges, BFS visits 216 cells |
 | `search_large.json` (12×12) | 23,465 | 21,339 | 16,140 | 23 ms, 1,110 edges, BFS visits 645 cells |
 | `config_demo.json` (5×5, 2 runners) | 1,009 | 554 | 125 | 8 ms, 2 tables, BFS visits 44 cells |
 
-The precomputation costs a few milliseconds and is paid once. What still limits `h4` is the
+The precomputation costs a few milliseconds and is paid once. What still limits `h3` is the
 **max over checkpoints** (dropped rule 3): on the large map it gives 8 at the start while
 `h* = 30`, because the 5 checkpoints are far from each other and must be visited one after
 the other. A tour-based bound (shortest order through the checkpoints) would be tighter but is
@@ -270,9 +284,9 @@ goals) and writes `results/search_<instance>_heuristic_checks.csv`.
 Tests in [tests/test_search.py](tests/test_search.py) (see [TESTING.md](TESTING.md)):
 
 - every heuristic is 0 in every goal state;
-- `h_admissible_1/2/4` pass `check_admissible` and `check_consistent` on the test map, with 1 and with 2 runners;
+- `h_admissible_1/2/3` pass `check_admissible` and `check_consistent` on the test map, with 1 and with 2 runners;
 - A* with each admissible heuristic finds the same cost as UCS;
-- `h_admissible_4` matches hand-computed values (2 at the start, which is `h*`; 1 mid-chain),
+- `h_admissible_3` matches hand-computed values (2 at the start, which is `h*`; 1 mid-chain),
   and is never below `h_admissible_1`;
 - the counterexample above gives `h_inadmissible = 5` and `h* = 2`;
 - `check_admissible` does catch `h_inadmissible`.

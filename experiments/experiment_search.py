@@ -62,7 +62,7 @@ SEARCH_INSTANCES = {
     "medium": "search_medium.json",
     "large": "search_large.json",
 }
-HEURISTICS = ["h_admissible_1", "h_admissible_2", "h_admissible_4",
+HEURISTICS = ["h_admissible_1", "h_admissible_2", "h_admissible_3",
               "h_inadmissible"]
 INADMISSIBLE = "h_inadmissible"
 
@@ -144,7 +144,7 @@ def strategies(hs: Heuristics) -> list[tuple[str, str, Fringe]]:
 def run_algorithms(problem: SearchProblem, hs: Heuristics) -> pd.DataFrame:
     """One row per strategy: path cost (turns), optimal or not, nodes expanded,
     max frontier size, number of actions in the plan, time.
-    h_admissible_4's tables must already be built (hs.precompute_turn_tables()), so that no
+    h_admissible_3's tables must already be built (hs.precompute_turn_tables()), so that no
     run's time_ms includes the precomputation: it is reported on its own in search_instances."""
     rows = []
     for algorithm, heuristic, fringe in strategies(hs):
@@ -292,7 +292,7 @@ def search_experiments(out: pathlib.Path) -> None:
     Over all instances:
       search_instances                    map size, state-space bound, reachable states,
                                           nodes expanded by UCS vs the best admissible A*,
-                                          h_admissible_4's precomputation (time, edges,
+                                          h_admissible_3's precomputation (time, edges,
                                           cells visited by the BFS)
       search_inadmissible_counterexamples states where h_inadmissible > h*, with the values
       search_expanded.png                 nodes expanded per strategy and instance
@@ -304,7 +304,7 @@ def search_experiments(out: pathlib.Path) -> None:
         problem = load_search_problem(config)
 
         hs = Heuristics(problem)
-        precompute = hs.precompute_turn_tables()   # h_admissible_4's tables, timed on their own
+        precompute = hs.precompute_turn_tables()   # h_admissible_3's tables, timed on their own
         algorithms = run_algorithms(problem, hs)
         save_table(algorithms, out, f"search_{instance}_algorithms")
         results[instance] = algorithms

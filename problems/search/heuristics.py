@@ -4,14 +4,14 @@ Path cost = number of turns taken by all runners: a turn-ending action (walk, ju
 rest, END_TURN) costs 1, an obstacle costs 0. A heuristic h(state) estimates how many turns
 are still needed before every checkpoint is done. Each one is a relaxation: h_admissible_1/2
 ignore heights, walls, pits and the other runners, and keep only how far a runner can get per
-turn; h_admissible_4 keeps the real map and moves, and drops stamina limits, the other runners
+turn; h_admissible_3 keeps the real map and moves, and drops stamina limits, the other runners
 and the order between checkpoints.
 
 Usage:
     hs = Heuristics(problem)
-    goal, expanded = graph_search(problem, AStarFringe(hs.h_admissible_4))
-    check_admissible(hs.h_admissible_4, problem)   # [] = never over-estimates
-    check_consistent(hs.h_admissible_4, problem)   # [] = h(s) <= c + h(s') on every edge
+    goal, expanded = graph_search(problem, AStarFringe(hs.h_admissible_3))
+    check_admissible(hs.h_admissible_3, problem)   # [] = never over-estimates
+    check_consistent(hs.h_admissible_3, problem)   # [] = h(s) <= c + h(s') on every edge
 """
 from __future__ import annotations
 
@@ -60,7 +60,7 @@ def distance(a: Pos, b: Pos) -> int:
 
 def movement_stats(p: Player) -> tuple[int, int, int, int]:
     """The stats that decide where a runner can move: two runners with the same ones have the
-    same one-turn moves, so h_admissible_4 builds one table for both. All four matter
+    same one-turn moves, so h_admissible_3 builds one table for both. All four matter
     (climb: high walls, max_stamina: chains and jumps, jump_length: jumps, safe_drop: drops);
     start and current stamina do not."""
     return (p.climb, p.max_stamina, p.jump_length, p.safe_drop)
@@ -85,7 +85,7 @@ class Heuristics:
         self.reach = [max(p.jump_length + MAX_JUMP_DROP, CELLS_PER_STAMINA * p.max_stamina)
                       for p in problem.players]
 
-        # --- h_admissible_4 (BFS turn distance) ---------------------------------
+        # --- h_admissible_3 (BFS turn distance) ---------------------------------
         self.world = problem.world
         # Runners with the same movement stats move the same way, so they share one table.
         self.stats_key = [movement_stats(p) for p in problem.players]
@@ -242,7 +242,7 @@ class Heuristics:
             return table.get(p.pos, math.inf)
         return 1 + min(table.get(b, math.inf) for b in self.turn_end_cells(r, p))
 
-    def h_admissible_4(self, state: SearchState) -> float:
+    def h_admissible_3(self, state: SearchState) -> float:
         """BFS turn distance: max(count, max over unvisited c of min over runners r of
         turns(r, c)), with turns(r, c) read from tables computed by BFS on the real map.
         math.inf if some checkpoint cannot be reached by any runner.

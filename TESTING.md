@@ -74,10 +74,10 @@ lists on the same map.
 | `test_start_already_on_the_goal` | Every strategy returns cost 0 with 0 states expanded |
 | `test_unreachable_goal` | Checkpoint on a pit: every strategy returns `None` after expanding every reachable state |
 | `test_heuristic_values_at_the_start`, `..._mid_chain` | Heuristic values worked out by hand |
-| `test_bfs_turn_distance_values` | `h_admissible_4` by hand: 2 at the start (= h\*), 1 mid-chain, 1 mid-chain on the checkpoint |
+| `test_bfs_turn_distance_values` | `h_admissible_3` by hand: 2 at the start (= h\*), 1 mid-chain, 1 mid-chain on the checkpoint |
 | `test_heuristic_is_zero_at_every_goal` | Every heuristic is 0 in every goal state |
 | `test_admissible` / `test_consistent` | `check_admissible` and `check_consistent` find no violation (1 and 2 runners) |
-| `test_bfs_turn_distance_dominates_the_count` | `h_admissible_4 ≥ h_admissible_1` on every reachable state (1 and 2 runners) |
+| `test_bfs_turn_distance_dominates_the_count` | `h_admissible_3 ≥ h_admissible_1` on every reachable state (1 and 2 runners) |
 | `test_bfs_turn_distance_shares_tables_...` | Runners with the same movement stats share one table |
 | `test_inadmissible_counterexample` | Start state: `h_inadmissible = 5`, true cost 2 |
 | `test_check_admissible_catches_...`, `test_check_consistent_catches_...` | The checks do catch the inadmissible heuristic |

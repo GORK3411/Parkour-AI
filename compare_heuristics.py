@@ -21,7 +21,7 @@ from problems.search.heuristics import Heuristics, reachable_states
 from problems.search.search_problem import SearchProblem, checkpoints_from_grid, graph_search
 
 DEFAULT_CONFIGS = ["config.json", "config_complex.json"]
-HEURISTICS = ["h_admissible_1", "h_admissible_2", "h_admissible_4",
+HEURISTICS = ["h_admissible_1", "h_admissible_2", "h_admissible_3",
               "h_inadmissible"]
 
 
@@ -43,10 +43,10 @@ def compare(config_path: str) -> None:
           f"{len(problem.checkpoints)} checkpoint(s), "
           f"{len(reachable_states(problem)):,} reachable states")
 
-    # h_admissible_4's tables are built once, here, so that their cost is shown on its own
+    # h_admissible_3's tables are built once, here, so that their cost is shown on its own
     # line and not hidden in (or left out of) the A* time below.
     pre = hs.precompute_turn_tables()
-    print(f"  h_admissible_4 precomputation: {pre['time_ms']:.1f} ms, {pre['tables']} table(s), "
+    print(f"  h_admissible_3 precomputation: {pre['time_ms']:.1f} ms, {pre['tables']} table(s), "
           f"{pre['one_turn_edges']:,} one-turn edges, "
           f"{pre['bfs_cells_visited']:,} cells visited by the BFS")
 
