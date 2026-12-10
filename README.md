@@ -5,7 +5,7 @@ lenses: **search**, **adversarial search**, **MDP** and **RL**. The full game ru
 each lens are in [CLAUDE.md](CLAUDE.md).
 
 This README explains how to use what is implemented so far: the **config file**, the **player**
-classes and the shared **rules** package.
+classes, the shared **rules** package and the **MDP** lens.
 
 ## Setup
 
@@ -21,23 +21,27 @@ Run every script from the repository root, because the modules import each other
 
 ## Status
 
-| Part | File(s) | State |
-|---|---|---|
-| Config file | `config.json` | Done (all values are placeholders) |
-| Player stats and player state | `player.py` | Done |
-| Actions | `rules/actions.py` | Done |
-| World, config loading, cell and edge helpers | `rules/world.py` | Done |
-| Stamina costs and effects | `rules/effects.py` | Done |
-| Legal actions | `rules/moves.py` | Done |
-| Drawing the map | `rules/render.py` | Not implemented (`render` raises `NotImplementedError`) |
-| Search lens state | `problems/search/search_state.py` | Done |
-| Search problem, fringes, graph search | `problems/search/` | Skeleton only |
-| Search heuristics, admissibility and consistency checks | `problems/search/heuristics.py` | Done |
-| Heuristic comparison (A* with each heuristic vs UCS) | `compare_heuristics.py` | Done: `python compare_heuristics.py [--configs ...]` |
-| Tests: rules and search (game, MDP, RL are skipped TODO placeholders) | `tests/` | Done: `python -m pytest` (see [TESTING.md](TESTING.md)) |
-| Experiments: search tables and figures (game, MDP, RL are empty files for now) | `experiments/` | Done for search: `python experiments/experiment_search.py` writes `results/` |
-| Game, MDP, RL lenses | | Not started |
-
+| Part                                                                                                                         | File(s)                                                         | State                                                                             |
+| ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Config file                                                                                                                  | `config.json`                                                   | Done (all values are placeholders)                                                |
+| Player stats and player state                                                                                                | `player.py`                                                     | Done                                                                              |
+| Actions                                                                                                                      | `rules/actions.py`                                              | Done                                                                              |
+| World, config loading, cell and edge helpers                                                                                 | `rules/world.py`                                                | Done                                                                              |
+| Stamina costs and effects                                                                                                    | `rules/effects.py`                                              | Done                                                                              |
+| Legal actions                                                                                                                | `rules/moves.py`                                                | Done                                                                              |
+| Drawing the map                                                                                                              | `rules/render.py`                                               | Not implemented (`render` raises `NotImplementedError`)                           |
+| Search lens state                                                                                                            | `problems/search/search_state.py`                               | Done                                                                              |
+| Search problem, fringes, graph search                                                                                        | `problems/search/`                                              | Done                                                                              |
+| Search heuristics, admissibility and consistency checks                                                                      | `problems/search/heuristics.py`                                 | Done                                                                              |
+| Heuristic comparison (A\* with each heuristic vs UCS)                                                                        | `compare_heuristics.py`                                         | Done: `python compare_heuristics.py [--configs ...]`                              |
+| Game lens: minimax, alpha-beta, expectimax                                                                                   | `problems/game/`                                                | Done                                                                              |
+| MDP lens: model, value iteration, policy iteration, rollouts, plan vs policy                                                 | `problems/mdp/`                                                 | Done (failure rules and numbers are placeholders)                                 |
+| RL lens                                                                                                                      |                                                                 | Not started                                                                       |
+| Demo (search, game, MDP)                                                                                                     | `demo.py`, `viewer_template.html`                               | Done: `python demo.py {search,game,mdp} ...` (see [DEMO.md](DEMO.md))             |
+| Tests: rules, search, game (alpha-beta = minimax), MDP (VI and PI agree, transition model); RL is a skipped TODO placeholder | `tests/`                                                        | Done: `python -m pytest` (see [TESTING.md](TESTING.md))                           |
+| Experiments: search tables and figures                                                                                       | `experiments/experiment_search.py`                              | Done: writes `results/`                                                           |
+| Experiments: game 2 × 2 (30 games per cell, node counts)                                                                     | `experiment_game.py`                                            | Done: `python experiment_game.py` (prints the results; not yet in `experiments/`) |
+| Experiments: MDP, RL                                                                                                         | `experiments/experiment_mdp.py`, `experiments/experiment_rl.py` | Empty files for now                                                               |
 
 ---
 
@@ -58,15 +62,16 @@ there and every lens sees the change.
 }
 ```
 
-| Key | Shape | Meaning |
-|---|---|---|
-| `grid` | `n × m` | Cell type: `0` pit, `-1` goal, `≥ 1` ground, `0 < p < 1` slippery (a move onto it succeeds with probability `p`) |
-| `heights` | `n × m` | Ground height of every cell (ignored for pits) |
-| `h_edges` | `n × (m−1)` | `h_edges[r][c]` is the edge between `(r, c)` and `(r, c+1)` |
-| `v_edges` | `(n−1) × m` | `v_edges[r][c]` is the edge between `(r, c)` and `(r+1, c)` |
-| `probs` | dict | Rule-wide failure probabilities, only for the MDP / RL lenses (not used by any code yet) |
-| `runners` | list | One stats object per runner; the list length is the number of runners |
-| `chasers` | list | One stats object per chaser (game lens) |
+| Key       | Shape       | Meaning                                                                                                                                                  |
+| --------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `grid`    | `n × m`     | Cell type: `0` pit, `-1` goal, `≥ 1` ground, `0 < p < 1` slippery (a move onto it succeeds with probability `p`)                                         |
+| `heights` | `n × m`     | Ground height of every cell (ignored for pits)                                                                                                           |
+| `h_edges` | `n × (m−1)` | `h_edges[r][c]` is the edge between `(r, c)` and `(r, c+1)`                                                                                              |
+| `v_edges` | `(n−1) × m` | `v_edges[r][c]` is the edge between `(r, c)` and `(r+1, c)`                                                                                              |
+| `probs`   | dict        | Rule-wide failure probabilities, only for the MDP / RL lenses (see section 4)                                                                            |
+| `mdp`     | dict        | MDP rewards and discount: `goal_reward`, `death_reward`, `living_reward`, `gamma`, optional `goal` `[r, c]` (needed when the map has several `-1` cells) |
+| `runners` | list        | One stats object per runner; the list length is the number of runners                                                                                    |
+| `chasers` | list        | One stats object per chaser (game lens)                                                                                                                  |
 
 Edge values: `0` nothing, `1` low wall, `2` bars. High walls are not stored: they exist wherever two
 neighbouring cells have different heights.
@@ -98,12 +103,12 @@ runners = Player.from_file("config.json", "runners")   # list[Player]
 chasers = Player.from_file("config.json", "chasers")
 ```
 
-| Field | Meaning | Checked |
-|---|---|---|
-| `climb` | Max height difference climbable with a high wall | `≥ 1` |
-| `max_stamina` | Stamina cap | `≥ 0` |
-| `jump_length` | Used in the jump distance | `≥ 2` |
-| `safe_drop` | No move may land more than `safe_drop` levels lower; below 2, no drop is possible | `≥ 0` |
+| Field         | Meaning                                                                           | Checked |
+| ------------- | --------------------------------------------------------------------------------- | ------- |
+| `climb`       | Max height difference climbable with a high wall                                  | `≥ 1`   |
+| `max_stamina` | Stamina cap                                                                       | `≥ 0`   |
+| `jump_length` | Used in the jump distance                                                         | `≥ 2`   |
+| `safe_drop`   | No move may land more than `safe_drop` levels lower; below 2, no drop is possible | `≥ 0`   |
 
 An invalid value raises a `ValueError` when the player is created.
 
@@ -118,15 +123,15 @@ s = PlayerState(pos=(0, 0), stamina=5)    # chain defaults to 0
 s.mid_turn                                # False: not inside an obstacle chain
 ```
 
-| Field | Meaning |
-|---|---|
-| `pos` | `(row, col)` |
-| `stamina` | Current stamina, `0 … max_stamina` |
-| `chain` | Number of obstacles crossed in the current turn; `0` means not mid-turn |
+| Field     | Meaning                                                                 |
+| --------- | ----------------------------------------------------------------------- |
+| `pos`     | `(row, col)`                                                            |
+| `stamina` | Current stamina, `0 … max_stamina`                                      |
+| `chain`   | Number of obstacles crossed in the current turn; `0` means not mid-turn |
 
 - `mid_turn` is `True` while `chain > 0`. Then only obstacles or `END_TURN` are legal.
 - `as_flag()` returns a copy with `chain` collapsed to `0` or `1`. Search and Game only need to know
-  *whether* the player is mid-turn, so this keeps their state minimal. MDP / RL keep the full
+  _whether_ the player is mid-turn, so this keeps their state minimal. MDP / RL keep the full
   counter (each extra obstacle adds failure risk).
 - `Player` and `PlayerState` are frozen dataclasses: they are hashable (usable in closed sets,
   Q-tables and policies) and never modified in place. Every rules function returns a new state.
@@ -145,12 +150,12 @@ from player import PlayerState
 
 Every function takes the same arguments:
 
-| Argument | Type | What it is |
-|---|---|---|
-| `pstate` | `PlayerState` | The acting player's state |
-| `action` | `Action` | The move to cost or apply |
-| `stats` | `Player` | The acting player's stats |
-| `world` | `World` | The map, from `load_config` |
+| Argument   | Type              | What it is                                                      |
+| ---------- | ----------------- | --------------------------------------------------------------- |
+| `pstate`   | `PlayerState`     | The acting player's state                                       |
+| `action`   | `Action`          | The move to cost or apply                                       |
+| `stats`    | `Player`          | The acting player's stats                                       |
+| `world`    | `World`           | The map, from `load_config`                                     |
 | `occupied` | `set[(row, col)]` | Cells held by the **other** players (they cannot be moved onto) |
 
 ### 3.1 Loading the world
@@ -232,18 +237,18 @@ for checkpoints, the finish and the MDP goal.
 
 ### 3.5 Cell and edge helpers
 
-| Function | Returns |
-|---|---|
-| `in_bounds(world, cell)` | Cell is inside the map |
-| `neighbours(world, cell)` | Up to 4 orthogonal neighbours inside the map |
-| `is_pit(world, cell)` | Grid value `0` |
-| `is_goal_cell(world, cell)` | Grid value `-1` |
-| `is_slippery(world, cell)` | Grid value strictly between 0 and 1 |
-| `slip_success_prob(world, cell)` | `p` for a slippery cell, `1.0` otherwise |
-| `height(world, cell)` | Ground height from `heights` |
-| `edge(world, a, b)` | `0`, `1` or `2` between orthogonal neighbours (raises `ValueError` otherwise) |
-| `has_high_wall(world, a, b)` | The two neighbours have different heights |
-| `is_free(cell, occupied)` | No other player on the cell |
+| Function                         | Returns                                                                       |
+| -------------------------------- | ----------------------------------------------------------------------------- |
+| `in_bounds(world, cell)`         | Cell is inside the map                                                        |
+| `neighbours(world, cell)`        | Up to 4 orthogonal neighbours inside the map                                  |
+| `is_pit(world, cell)`            | Grid value `0`                                                                |
+| `is_goal_cell(world, cell)`      | Grid value `-1`                                                               |
+| `is_slippery(world, cell)`       | Grid value strictly between 0 and 1                                           |
+| `slip_success_prob(world, cell)` | `p` for a slippery cell, `1.0` otherwise                                      |
+| `height(world, cell)`            | Ground height from `heights`                                                  |
+| `edge(world, a, b)`              | `0`, `1` or `2` between orthogonal neighbours (raises `ValueError` otherwise) |
+| `has_high_wall(world, a, b)`     | The two neighbours have different heights                                     |
+| `is_free(cell, occupied)`        | No other player on the cell                                                   |
 
 ### 3.6 Full example: an obstacle chain
 
@@ -285,3 +290,51 @@ rules.legal_actions(s, others, stats, world)       # no move onto (1, 0) any mor
 The search lens already does this in `problems/search/search_state.py`: `SearchState` holds every
 runner's `PlayerState`, the checkpoints done (as a bitmask) and the acting runner, with
 `state.current`, `state.occupied()`, `state.with_current(pstate)` and `state.next_runner()`.
+
+---
+
+## 4. The MDP lens (`problems/mdp/`)
+
+One runner (the first in `runners`) in the stochastic world. **Every probability, reward and
+failure rule below is a placeholder** until the group decides them (see "Still to decide" in
+CLAUDE.md); they are all read from the config.
+
+| Part | Where                                                  | What                                                                     |
+| ---- | ------------------------------------------------------ | ------------------------------------------------------------------------ |
+| S    | `MDPState(pos, stamina, chain, skip)` + `GOAL`, `DEAD` | `chain` = obstacles crossed this turn, `skip` = slipped, loses next turn |
+| A    | `MDP.actions`                                          | `rules.legal_actions`; in a `skip` state only `LOSE_TURN`                |
+| T    | `MDP.transitions(s, a) -> [(p, s')]`                   | `rules.apply` for success, plus the failures below                       |
+| R    | `MDP.reward(s, a, s')`                                 | `living_reward` per turn that ends, `+ goal_reward` / `+ death_reward`   |
+| γ    | config `mdp.gamma` or `--gamma`                        |                                                                          |
+
+Failures (`probs` keys):
+
+| Action                                    | Fails with                                                                               | On failure                                                                                                                                      |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Any move onto a slippery cell (value `p`) | `1 − p`                                                                                  | The move happens, the turn ends, the next turn is lost                                                                                          |
+| Jump of distance `d`                      | `jump_fail_base + jump_fail_per_cell × (d − 2)`                                          | Falls on a cell between takeoff and landing, cell `k` with weight `k` (near the end is likelier). Pit or a fall of more than `safe_drop` → dead |
+| High wall                                 | `high_wall_fail`, or `high_wall_fail_low_stamina` when stamina ≤ `low_stamina_threshold` | Stays, pays, chain breaks                                                                                                                       |
+| Low wall / bars                           | `low_wall_fail` / `bars_fail`                                                            | Stays, pays, chain breaks                                                                                                                       |
+| Any obstacle                              | `+ chain_penalty × obstacles already crossed this turn`                                  |                                                                                                                                                 |
+
+```python
+from problems.mdp import load_mdp, value_iteration, policy_iteration, search_plan, compare_plan_and_policy
+
+mdp = load_mdp("config.json")                    # gamma from the config, or load_mdp(path, gamma=0.95)
+vi = value_iteration(mdp, theta=1e-6, max_iter=1000)
+pi = policy_iteration(mdp, theta=1e-6, max_iter=1000)
+vi.V, vi.policy, vi.iterations, vi.history       # history: max |ΔV| per sweep (convergence)
+plan = search_plan(mdp)                          # UCS plan in the deterministic world
+compare_plan_and_policy(mdp, plan, vi.policy, episodes=500, seed=0, max_steps=100)
+```
+
+Demo:
+
+```bash
+python demo.py mdp --config config.json                         # rollout of π, seed 0
+python demo.py mdp --config config.json --algo pi --gamma 0.95 --seed 1
+python demo.py mdp --config config.json --view iterations --every 2
+```
+
+Every frame shows V (red heatmap and value) and π (arrows; dashed = jump, `R` = rest, `E` = end
+turn) for the states with the same stamina, chain and skip flag as the runner in that frame.

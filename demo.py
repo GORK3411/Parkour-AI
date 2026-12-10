@@ -38,6 +38,8 @@ Example runs:
     python demo.py search --config config.json --algo ucs
     python demo.py search --config config.json --algo astar --heuristic h_admissible_2
     python demo.py search --config config.json --no-open --out run.html
+    python demo.py mdp --config config.json --algo pi --gamma 0.95 --seed 1
+    python demo.py mdp --config config.json --view iterations --every 2
 """
 from __future__ import annotations
 
@@ -59,6 +61,10 @@ from problems.search.search_state import SearchState
 from problems.game.game_problem import GameProblem
 from problems.game.game_state import GameState
 from problems.game.adversarial import minimax, alpha_beta, expectimax, Stats
+from problems.mdp import (
+    DEAD, GOAL, LOSE_TURN, MDPState, load_mdp, policy_iteration, simulate_policy, value_iteration,
+)
+from player import PlayerState
 
 # The template lives next to this script, so the demo works from any working directory.
 TEMPLATE = pathlib.Path(__file__).with_name("viewer_template.html")
@@ -221,7 +227,7 @@ def run_search(params: dict) -> dict:
 
 
 # =============================================================================
-# Game and MDP lenses (not written yet)
+# Game lens (not written yet)
 # =============================================================================
 def game_players(state: GameState, runners_stats: list, chasers_stats: list) -> list[dict]:
     """Every runner and chaser of a game state, in drawable form."""
@@ -306,10 +312,96 @@ def run_game(params: dict) -> dict:
     }
 
 
+# =============================================================================
+# MDP lens
+# =============================================================================
+SOLVERS = {"vi": value_iteration, "pi": policy_iteration}
+
+
+def mdp_overlay(mdp, V: dict, policy: dict, state: MDPState) -> dict:
+    """V and pi on every cell, for the SLICE of the state space matching `state`
+    (same stamina, chain counter and skip flag): one cell holds several states, so the
+    map can only show one slice at a time. Cells with no such state get None."""
+    n, m = mdp.world.shape
+    values = [[None] * m for _ in range(n)]
+    arrows = [[None] * m for _ in range(n)]
+    for r in range(n):
+        for c in range(m):
+            s = MDPState((r, c), state.stamina, state.chain, state.skip)
+            if s in V:
+                values[r][c] = round(float(V[s]), 3)
+            if s in policy:
+                a = policy[s]
+                arrows[r][c] = {"kind": a.kind.name, "dest": None if a.dest is None else cell(a.dest)}
+    skip = " · loses next turn" if state.skip else ""
+    return {"slice": f"stamina {state.stamina} · chain {state.chain}{skip}",
+            "values": values, "policy": arrows}
+
+
+def mdp_event(mdp, s, a, s2) -> str:
+    """What happened on one rollout step, for the frame label."""
+    if s.skip:
+        return "lost turn"
+    if s2 == DEAD:
+        return "fell · DEAD"
+    if s2 == GOAL:
+        return "GOAL"
+    expected = mdp._settle(rules.apply(s.pstate, a, mdp.runner, mdp.world))
+    if s2 == expected:
+        return ""
+    return "slipped · loses next turn" if s2.skip else "failed"
+
+
 def run_mdp(params: dict) -> dict:
     """Solve the MDP with value or policy iteration, then show a rollout of pi (--view rollout)
     or one frame every k iterations (--view iterations)."""
-    sys.exit("demo.py mdp: the MDP lens (problems/mdp) is not implemented yet.")
+    mdp = load_mdp(params["config"], params["gamma"])     # --gamma None -> the config's gamma
+    keep = params["every"] if params["algo"] == "vi" else 1   # PI: every improvement step
+    keep = keep if params["view"] == "iterations" else 0
+    result = SOLVERS[params["algo"]](mdp, params["theta"], params["max_iter"], keep)
+
+    start = mdp.initial_state()
+    world_dict = world_to_dict(mdp.world)
+    world_dict["goals"] = [cell(mdp.goal)]
+    stats = {"algo": params["algo"], "gamma": mdp.gamma, "iterations": result.iterations,
+             "states": len(result.V), "V_start": round(float(result.V[start]), 3)}
+    data = {"world": world_dict, "lens": "mdp", "stats": stats}
+    if mdp.is_terminal(start):
+        data["frames"] = []
+        return data
+
+    def frame(pstate, label, overlay_state, V, policy, action=None):
+        f = {"players": [player_to_dict(0, "runner", 0, pstate, mdp.runner)], "label": label,
+             "overlay": mdp_overlay(mdp, V, policy, overlay_state)}
+        if action is not None:
+            f["action"] = action_to_dict("R1", action)
+        return f
+
+    if params["view"] == "iterations":
+        data["frames"] = [frame(start.pstate, f"Iteration {k} | V(start) {V[start]:.3f}", start, V, policy)
+                          for k, V, policy in result.snapshots]
+        return data
+
+    # Rollout of pi from the start, outcomes sampled with the seed.
+    ep = simulate_policy(mdp, result.policy, params["seed"], params["max_steps"])
+    frames = [frame(start.pstate, "Start | reward 0", start, result.V, result.policy)]
+    total = 0.0
+    last = start                                    # last non-terminal state (where it is drawn)
+    for s, a, r, s2 in zip(ep.states, ep.actions, ep.rewards, ep.states[1:]):
+        total += r
+        if s2 == GOAL:
+            shown = PlayerState(mdp.goal, last.stamina, 0)
+        elif s2 == DEAD:
+            shown = last.pstate                     # the fall cell is not in the state
+        else:
+            shown, last = s2.pstate, s2
+        event = mdp_event(mdp, s, a, s2)
+        label = f"{action_label('R1', a)} | reward {r:+g} · total {total:+g}" + (f" | {event}" if event else "")
+        frames.append(frame(shown, label, last, result.V, result.policy, a))
+    data["frames"] = frames
+    stats.update({"seed": params["seed"], "outcome": ep.outcome, "total_reward": round(total, 3),
+                  "steps": len(ep.actions)})
+    return data
 
 
 RUNNERS = {"search": run_search, "game": run_game, "mdp": run_mdp}
@@ -380,7 +472,7 @@ def build_parser() -> argparse.ArgumentParser:
     m = sub.add_parser("mdp", help="value or policy iteration")
     common(m)
     m.add_argument("--algo", choices=["vi", "pi"], default="vi", help="value or policy iteration")
-    m.add_argument("--gamma", type=float, default=0.9, help="discount factor")
+    m.add_argument("--gamma", type=float, help="discount factor (default: the config's mdp.gamma)")
     m.add_argument("--theta", type=float, default=1e-6, help="convergence threshold")
     m.add_argument("--max-iter", type=int, default=1000, help="safety cap on iterations")
     m.add_argument("--view", choices=["rollout", "iterations"], default="rollout",
