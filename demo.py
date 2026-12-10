@@ -56,6 +56,9 @@ from problems.search.fringes import (
 from problems.search.heuristics import Heuristics
 from problems.search.search_problem import SearchProblem, checkpoints_from_grid, graph_search
 from problems.search.search_state import SearchState
+from problems.game.game_problem import GameProblem
+from problems.game.game_state import GameState
+from problems.game.adversarial import minimax, alpha_beta, expectimax, Stats
 
 # The template lives next to this script, so the demo works from any working directory.
 TEMPLATE = pathlib.Path(__file__).with_name("viewer_template.html")
@@ -219,10 +222,87 @@ def run_search(params: dict) -> dict:
 # =============================================================================
 # Game and MDP lenses (not written yet)
 # =============================================================================
+def game_players(state: GameState, runners_stats: list, chasers_stats: list) -> list[dict]:
+    """Every runner and chaser of a game state, in drawable form."""
+    runners = [player_to_dict(r, "runner", r, p, runners_stats[r])
+               for r, p in enumerate(state.players[:state.num_runners])]
+    chasers = [player_to_dict(state.num_runners + c, "chaser", c, p, chasers_stats[c])
+               for c, p in enumerate(state.players[state.num_runners:])]
+    return runners + chasers
+
+
 def run_game(params: dict) -> dict:
     """Play the game out: one minimax / alpha-beta / expectimax search per turn, apply only the
     first action, record a frame. Stops when the state is terminal (finish, all out, max_rounds)."""
-    sys.exit("demo.py game: the game lens (problems/game) is not implemented yet.")
+    world, runners, chasers = rules.load_config(params["config"])
+    max_rounds = params["max_rounds"] if params.get("max_rounds") else 50
+    problem = GameProblem(world, runners, chasers, max_rounds)
+    state = problem.initial_state()
+
+    frames = []
+    # Frame 0: Start state
+    frames.append({
+        "players": game_players(state, runners, chasers),
+        "cost": 0,
+        "label": "Start"
+    })
+
+    total_nodes = 0
+    while not problem.terminal_test(state):
+        stats_obj = Stats()
+        if state.is_runner_acting:
+            # Runners always use the selected algorithm (usually expectimax for this experiment)
+            if params["algo"] == "minimax":
+                val, action = minimax(problem, state, params["depth"], stats_obj)
+            elif params["algo"] == "alphabeta":
+                val, action = alpha_beta(problem, state, params["depth"], float('-inf'), float('inf'), stats_obj)
+            else: # expectimax
+                val, action = expectimax(problem, state, params["depth"], stats_obj)
+        else:
+            # Chasers behave based on --opponent-type
+            if params["opponent_type"] == "optimal":
+                # Chaser uses Alpha-Beta for speed, regardless of what the runner is using
+                val, action = alpha_beta(problem, state, params["depth"], float('-inf'), float('inf'), stats_obj)
+            else:
+                # Random chaser: equal chance for any legal action
+                import random
+                actions = problem.actions(state)
+                action = random.choice(actions) if actions else None
+                val = 0 # No evaluation needed for random
+        
+        total_nodes += stats_obj.nodes
+
+        if action is None:
+            break
+
+        mover = player_name("runner" if state.is_runner_acting else "chaser",
+                            state.acting if state.is_runner_acting else state.acting - state.num_runners)
+        label = f"{action_label(mover, action)} | eval {val:.2f}"
+        
+        state = problem.result(state, action)
+        
+        frames.append({
+            "players": game_players(state, runners, chasers),
+            "cost": 0, # cost is not used for game lens in the viewer
+            "label": label,
+            "action": action_to_dict(mover, action)
+        })
+
+    stats = {
+        "algo": params["algo"],
+        "depth": params["depth"],
+        "eval": params["eval"],
+        "nodes": total_nodes,
+        "rounds_left": state.rounds_left,
+        "result": "Runners win" if problem.utility(state) > 0 else "Chasers win"
+    }
+
+    return {
+        "world": world_to_dict(world),
+        "lens": "game",
+        "frames": frames,
+        "stats": stats
+    }
 
 
 def run_mdp(params: dict) -> dict:
@@ -288,6 +368,8 @@ def build_parser() -> argparse.ArgumentParser:
     common(g)
     g.add_argument("--algo", choices=["minimax", "alphabeta", "expectimax"], default="alphabeta",
                    help="algorithm used for every move")
+    g.add_argument("--opponent-type", choices=["optimal", "random"], default="optimal",
+                   help="how the chasers behave: optimal (use search) or random (equal chance for any legal action)")
     g.add_argument("--depth", type=int, default=4, help="lookahead in plies, for each move")
     g.add_argument("--eval", choices=EVALS, default="distance",
                    help="evaluation function for states cut off at the depth limit")
