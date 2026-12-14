@@ -42,7 +42,7 @@ Run every script from the repository root, because the modules import each other
 | Experiments: search tables and figures                                                                                       | `experiments/experiment_search.py`                              | Done: writes `results/`                                                           |
 | Experiments: game 2 × 2 (30 games per cell, node counts)                                                                     | `experiment_game.py`                                            | Done: `python experiment_game.py` (prints the results; not yet in `experiments/`) |
 | Experiments: MDP (model, VI vs PI convergence, policy maps, γ / living reward / noise sweep, plan vs replan vs policy)       | `experiments/experiment_mdp.py`, maps `mdp_cliff.json`, `mdp_slippery.json` | Done: writes `results/` (about 3 min)                                  |
-| Experiments: RL (learning curves, learned policy vs value iteration, living-reward flip) | `experiments/experiment_rl.py` | Done: writes `results/` (about 1 min) |
+| Experiments: RL (learning curves, learned policy vs value iteration, living-reward flip) | `experiments/experiment_rl.py` | Done: writes `results/` (about 4 min) |
 
 ---
 
@@ -381,9 +381,17 @@ The same world as the MDP lens, but the agent does not know the model. It only s
 - **Step size** (`step_size`):
   - `"constant"` uses `alpha` for every update.
   - `"visits"` uses `1 / N(s,a)`, so Q is the average of its targets.
+  - `"rescaled"` (the configs' choice) uses `1 / (1 + (1 - gamma) * N(s,a))`.
   - A constant alpha keeps over-reacting to rare deaths. One death drops a risky jump's value, the
-    greedy policy stops trying the jump, and the estimate stays too low. The learning-curve figure
-    shows this.
+    greedy policy stops trying the jump, and the estimate stays too low.
+  - `1/N` has the opposite problem: it never forgets. The first targets were computed while every Q
+    was still wrong, and `1/N` keeps averaging them in forever. Its error shrinks only like
+    `N^-(1 - gamma)`, which is `N^-0.1` at gamma 0.9. On the cliff with noise 0.5 and living reward
+    -0.2, it stays at regret 0.07 even after 160,000 episodes.
+  - `"rescaled"` divides `N` by the horizon `1 / (1 - gamma)`, so the early targets fade out about
+    10 times sooner, while the step still shrinks to 0 (Robbins-Monro). It comes from gamma, so it
+    adds no number to tune.
+  - The learning-curve figure compares all three.
 - **`q_init`:** the value of an action never tried. 0 is a neutral start, not "optimistic", because
   near the goal the true values are positive. Exploration comes from epsilon.
 - **Convergence:** an epsilon floor (not GLIE) and a constant alpha do not guarantee that Q converges
@@ -401,7 +409,7 @@ all values are placeholders):
 | Key | Meaning |
 |---|---|
 | `episodes`, `max_steps` | training episodes; time limit per episode (training and rollouts) |
-| `step_size`, `alpha` | `"visits"` (1/N) or `"constant"` (alpha) |
+| `step_size`, `alpha` | `"rescaled"` (1/(1+(1-gamma)N)), `"visits"` (1/N) or `"constant"` (alpha) |
 | `compare_step_sizes` | step sizes drawn in the learning-curve figure |
 | `epsilon_start`, `epsilon_end`, `epsilon_decay_episodes` | exploration schedule |
 | `q_init` | Q of an action never tried |
@@ -429,20 +437,23 @@ Demo and experiments:
 python demo.py rl --config mdp_cliff.json                          # train, then roll out the learned policy
 python demo.py rl --config mdp_cliff.json --step-size constant     # see the constant-alpha effect
 python demo.py rl --config mdp_slippery.json --episodes 500 --agent-seed 2
-python experiments/experiment_rl.py                                # every RL table and figure, about 1 min
+python experiments/experiment_rl.py                                # every RL table and figure, about 4 min
 ```
 
 Results (fixed seeds, `experiments/experiment_rl.py`):
 
-- With `1/N`, the learned greedy policy reaches regret 0 to 0.03 on every agent seed, on both maps.
-  It takes the same 9-turn cliff route as value iteration.
-- With a constant alpha of 0.1, the cliff stays at regret 0.27 on every seed, even with longer
-  training, because the agent undervalues the diagonal jump. On slippery, a constant alpha also
-  reaches about 0.
+- With `"rescaled"`, the learned greedy policy reaches regret 0 on every cliff seed and 0 to 0.005
+  on slippery. It takes the same 9-turn cliff route as value iteration. The agent's own estimate
+  of the start (-3.28 to -3.32) is also close to the true -3.30.
+- With `1/N`, one cliff seed of three stays at regret 0.16, from the stale early targets.
+- With a constant alpha of 0.1, the cliff stays at regret 0.26 to 0.27 on every seed, because the
+  agent undervalues the diagonal jump. On slippery, all three step sizes reach about 0.
+- Exploration needs time on the cliff. With epsilon decaying over 60,000 episodes instead of
+  100,000, two seeds of five stayed at regret 0.07 with noise 0.5 and living reward -0.2.
 - Living-reward flip (cliff): Q-learning gets regret 0 for all three values. Where its route differs
   from value iteration's, the two routes are worth the same (ties).
-- The env stores each state's actions and outcomes after the first lookup (speed only), so 40,000
-  cliff episodes take about 5 s.
+- The env stores each state's actions and outcomes after the first lookup (speed only). The
+  120,000 cliff episodes take about 15 s per run.
 
 The demo frames show max Q (heatmap) and the greedy action (arrows) for the runner's slice of
 states. The chips show the regret against value iteration.

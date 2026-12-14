@@ -51,19 +51,19 @@
   },
 
   "rl": {
-    "_comment": "RL lens (bonus) settings, read by demo.py rl and experiments/experiment_rl.py. Sized so 1/N reaches regret ~0 on every agent seed (see README section 5). step_size 'visits' = 1/N(s,a); compare_step_sizes = the step sizes the learning-curve figure compares.",
-    "episodes": 40000,
-    "step_size": "visits",
+    "_comment": "RL lens (bonus) settings, read by demo.py rl and experiments/experiment_rl.py. Sized so 'rescaled' reaches regret ~0 on every agent seed (see README section 5). step_size 'rescaled' = 1/(1+(1-gamma)N(s,a)), 'visits' = 1/N(s,a); compare_step_sizes = the step sizes the learning-curve figure compares.",
+    "episodes": 120000,
+    "step_size": "rescaled",
     "alpha": 0.1,
-    "compare_step_sizes": ["visits", "constant"],
+    "compare_step_sizes": ["rescaled", "visits", "constant"],
     "epsilon_start": 1.0,
     "epsilon_end": 0.1,
-    "epsilon_decay_episodes": 20000,
+    "epsilon_decay_episodes": 100000,
     "max_steps": 200,
     "q_init": 0.0,
     "world_seed": 0,
     "agent_seeds": [0, 1, 2],
-    "eval_every": 1000,
+    "eval_every": 3000,
     "eval_episodes": 1000,
     "eval_seed": 1000000,
     "theta_eval": 1e-8,
@@ -71,7 +71,7 @@
     "eval_max_iter": 100000,
     "tie_tolerance": 1e-6,
     "regret_tolerance": 1e-6,
-    "smoothing_window": 1000
+    "smoothing_window": 2000
   },
   "runners": [
     {"start": [3, 0], "stamina": 5, "climb": 2, "max_stamina": 5, "jump_length": 2, "safe_drop": 2}

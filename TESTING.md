@@ -54,7 +54,7 @@ never used by the tests.
 | `tests/test_search.py` | `search_test.json` (2×6) | Graph search and heuristics, see below |
 | `tests/test_game.py` | — | TODO placeholders (skipped): alpha-beta = minimax root value, terminal tests, tags |
 | `tests/test_mdp.py` | `mdp_tiny.json`, `config.json`, `config_complex.json`, `mdp_cliff.json`, `mdp_slippery.json` | MDP lens: probabilities sum to 1, hand-checked transitions, value iteration = policy iteration, Bellman equation and exact solve, Monte Carlo vs V(start), noise, flag overrides, replanning, the experiment script |
-| `tests/test_rl.py` | `mdp_tiny.json`, `mdp_cliff.json`, `mdp_slippery.json` | RL lens: `reset` / `step` and their errors, sampled outcomes match the MDP's probabilities, Q update by hand, time-limit bootstrap, 1/N step size, seeds, the agent only uses `reset` / `step` / `actions` / `gamma`, exact grading (regret 0 for pi*, unconverged evaluation raises), regret 0 on the deterministic tiny map, the experiment script |
+| `tests/test_rl.py` | `mdp_tiny.json`, `mdp_cliff.json`, `mdp_slippery.json` | RL lens: `reset` / `step` and their errors, sampled outcomes match the MDP's probabilities, Q update by hand, time-limit bootstrap, 1/N and rescaled step sizes, seeds, the agent only uses `reset` / `step` / `actions` / `gamma`, exact grading (regret 0 for pi*, unconverged evaluation raises), regret 0 on the deterministic tiny map, the experiment script |
 
 ### `tests/test_search.py`
 
@@ -87,7 +87,7 @@ lists on the same map.
 ```bash
 python experiments/experiment_search.py   # search lens
 python experiments/experiment_mdp.py      # MDP lens (about 3 min)
-python experiments/experiment_rl.py       # RL lens (about 1 min)
+python experiments/experiment_rl.py       # RL lens (about 4 min)
 ```
 
 Regenerates every table (CSV + Markdown) and figure (PNG) of the report into `results/`

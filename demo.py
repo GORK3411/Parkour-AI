@@ -573,8 +573,8 @@ def build_parser() -> argparse.ArgumentParser:
     common(r)
     r.add_argument("--episodes", type=int, help="training episodes (default: the config's rl block)")
     r.add_argument("--alpha", type=float, help="constant step size, used with --step-size constant")
-    r.add_argument("--step-size", choices=["constant", "visits"],
-                   help="constant alpha, or 1/N(s,a) (default: the config's)")
+    r.add_argument("--step-size", choices=["constant", "visits", "rescaled"],
+                   help="constant alpha, 1/N(s,a), or 1/(1+(1-gamma)N) (default: the config's)")
     r.add_argument("--epsilon-start", type=float, help="exploration at the first episode")
     r.add_argument("--epsilon-end", type=float, help="exploration floor")
     r.add_argument("--epsilon-decay-episodes", type=int, help="episodes to go from start to end")
