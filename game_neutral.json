@@ -1,5 +1,5 @@
 {
-  "_comment": "NEUTRAL game map, 6x10, 2 runners (left corners) vs 2 chasers (right corners), 4 flags near the middle. Map is symmetric under a 180-degree rotation: cell (r,c) matches (5-r, 9-c), so each runner's corner matches a chaser's. grid: 0 pit | -1 goal | 0<p<1 slippery | >=1 ground. heights: ground height per cell (ignored for pits). h_edges[r][c]: edge (r,c)-(r,c+1). v_edges[r][c]: edge (r,c)-(r+1,c). Edge values: 0 nothing | 1 low wall | 2 bars. High walls are implied by height jumps.",
+  "_comment": "NEUTRAL game map, 6x10, 3 runners (left edge) vs 3 chasers (right edge), 4 flags near the middle. Map is symmetric under a 180-degree rotation: cell (r,c) matches (5-r, 9-c), so each runner's corner matches a chaser's. grid: 0 pit | -1 goal | 0<p<1 slippery | >=1 ground. heights: ground height per cell (ignored for pits). h_edges[r][c]: edge (r,c)-(r,c+1). v_edges[r][c]: edge (r,c)-(r+1,c). Edge values: 0 nothing | 1 low wall | 2 bars. High walls are implied by height jumps.",
   "grid": [
     [1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
     [1, 1, 1, 1, 1, 1, -1, 1, 1, 1],
@@ -65,6 +65,14 @@
       "jump_length": 2,
       "safe_drop": 3,
       "start": [5, 0]
+    },
+    {
+      "stamina": 5,
+      "climb": 2,
+      "max_stamina": 5,
+      "jump_length": 2,
+      "safe_drop": 3,
+      "start": [2, 0]
     }
   ],
   "chasers": [
@@ -83,6 +91,14 @@
       "jump_length": 2,
       "safe_drop": 3,
       "start": [5, 9]
+    },
+    {
+      "stamina": 5,
+      "climb": 2,
+      "max_stamina": 5,
+      "jump_length": 2,
+      "safe_drop": 3,
+      "start": [3, 9]
     }
   ]
 }
