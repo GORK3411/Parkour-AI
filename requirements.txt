@@ -1,0 +1,9 @@
+# Parkour AI dependencies.
+# Project brief, section 3.1 "Rules for the code": Python 3, and only
+# numpy, pandas, matplotlib and pytest are allowed. The brief does not
+# fix any versions, so none are pinned here.
+# Install with: pip install -r requirements.txt
+numpy
+pandas
+matplotlib
+pytest

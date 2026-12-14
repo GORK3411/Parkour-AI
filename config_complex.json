@@ -58,7 +58,19 @@
     "jump_fail_per_cell": 0.05,
     "high_wall_fail_low_stamina": 0.2,
     "low_stamina_threshold": 2,
-    "chain_penalty": 0.1
+    "chain_penalty": 0.1,
+    "high_wall_fail": 0.05,
+    "low_wall_fail": 0.05,
+    "bars_fail": 0.1
+  },
+
+  "mdp": {
+    "_comment": "PLACEHOLDERS for the MDP lens: rewards and discount. gamma can be overridden with --gamma. 'goal' is optional when the map has exactly one -1 cell.",
+    "goal": [9, 4],
+    "goal_reward": 10,
+    "death_reward": -10,
+    "living_reward": -1,
+    "gamma": 0.9
   },
 
   "runners": [

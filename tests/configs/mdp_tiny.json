@@ -1,0 +1,36 @@
+{
+  "_comment": "3x4 test map for the MDP lens. ALL VALUES ARE PLACEHOLDERS. Pit (0,2) jumped over from (0,1) to (0,3); slippery (1,1) p=0.5; high wall (1,2)->(1,3); low wall (2,0)-(2,1); goal (2,3).",
+  "grid": [
+    [1, 1,   0, 1],
+    [1, 0.5, 1, 1],
+    [1, 1,   1, -1]
+  ],
+  "heights": [
+    [2, 2, 0, 2],
+    [2, 2, 2, 3],
+    [1, 1, 1, 1]
+  ],
+  "h_edges": [
+    [0, 0, 0],
+    [0, 0, 0],
+    [1, 0, 0]
+  ],
+  "v_edges": [
+    [0, 0, 0, 0],
+    [0, 0, 0, 0]
+  ],
+  "probs": {
+    "jump_fail_base": 0.1,
+    "jump_fail_per_cell": 0.05,
+    "high_wall_fail": 0.05,
+    "high_wall_fail_low_stamina": 0.2,
+    "low_stamina_threshold": 2,
+    "low_wall_fail": 0.05,
+    "bars_fail": 0.1,
+    "chain_penalty": 0.1
+  },
+  "mdp": {"goal_reward": 10, "death_reward": -10, "living_reward": -1, "gamma": 0.9},
+  "runners": [
+    {"start": [0, 0], "stamina": 4, "climb": 1, "max_stamina": 4, "jump_length": 2, "safe_drop": 2}
+  ]
+}
