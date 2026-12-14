@@ -337,10 +337,10 @@ def test_experiment_script_runs(tmp_path):
     spec.loader.exec_module(module)
     module.main(["--out", str(tmp_path), "--episodes", "3"])
     for name in ["mdp_model", "mdp_transition_example", "mdp_solvers", "mdp_sweep",
-                 "mdp_sweep_curves", "mdp_plan_vs_policy"]:
+                 "mdp_sweep_curves", "mdp_plan_vs_policy", "mdp_recap"]:
         assert (tmp_path / f"{name}.csv").exists() and (tmp_path / f"{name}.md").exists()
     for name in ["mdp_convergence", "mdp_policy_cliff", "mdp_policy_slippery",
-                 "mdp_sweep_routes", "mdp_sweep_curves", "mdp_plan_vs_policy"]:
+                 "mdp_sweep_routes", "mdp_sweep_curves", "mdp_plan_vs_policy", "mdp_recap_routes"]:
         assert (tmp_path / f"{name}.png").exists()
 
 

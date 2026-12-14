@@ -449,6 +449,9 @@ nothing can kill), a risky lane of stepping stones (about 7 turns, about 35 % de
 20 % death) and a safe detour (about 10 turns). With living reward `-1`, a low γ (`0.5`) takes
 the jump and a high γ (`0.99`) takes the detour.
 
+`python experiments/experiment_mdp.py` writes every row of these tables, with the exact chances
+of reaching the goal and of dying, to `results/mdp_recap.md`, and the routes to `results/mdp_recap_routes.png`.
+
 ---
 
 ## Running the experiments
@@ -469,7 +472,7 @@ Every script takes `--out DIR` to write somewhere else.
 | ---------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `experiment_search.py` | —                                                            | From the three `search_*.json` maps: instance sizes, every algorithm and heuristic (states expanded, cost, time), admissibility and consistency checks, the inadmissible counterexamples, and a figure of the states expanded.                                                     |
 | `experiment_game.py`   | `--depth` (2), `--games` (30), `--max-rounds` (50), `--maps` | On the four game maps: the 2 × 2 experiment (runner minimax / expectimax × chaser minimax / expectimax, 30 games per cell) with win rates and nodes, a heat-map of the outcomes, a summary per map, and minimax vs alpha-beta (and expectimax vs its pruned version) node counts for depths 1 to 4. |
-| `experiment_mdp.py`    | `--episodes` (1000)                                          | On `mdp_cliff.json` and `mdp_slippery.json`: the model (S, A, T, R, γ, state counts), a transition example, VI vs PI and their convergence, the optimal policy drawn on each map, a sweep of γ / living reward / noise (table, routes, curves), and the search plan (blind and with replanning) vs the MDP policy. |
+| `experiment_mdp.py`    | `--episodes` (1000)                                          | On `mdp_cliff.json` and `mdp_slippery.json`: the model (S, A, T, R, γ, state counts), a transition example, VI vs PI and their convergence, the optimal policy drawn on each map, a sweep of γ / living reward / noise (table, routes, curves), and the search plan (blind and with replanning) vs the MDP policy. On `mdp_living_noise.json` and `mdp_gamma.json`: every row of the parameter recap (behaviour stays / safe / risky / death, exact P(goal) and P(death), and the route drawn on the map). |
 
 `experiments/experiment_rl.py` is still empty.
 

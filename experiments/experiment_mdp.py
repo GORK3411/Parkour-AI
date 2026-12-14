@@ -17,13 +17,17 @@ What it produces (report section "Lens 3: Markov decision process"):
   mdp_sweep_routes     the route the policy takes, normal vs changed                  (Figure 5)
   mdp_sweep_curves     death rate and turns as each parameter varies                  (4.3 b)
   mdp_plan_vs_policy   search plan (blind, and with replanning) vs MDP policy        (4.3 c)
+  mdp_recap            each row of the parameter recap on its demo map: the policy's
+                       behaviour (stays / safe / risky / death), P(goal), P(death)
+  mdp_recap_routes     the route of each recap row drawn on its map
 
 Usage, from the repository root:
     python experiments/experiment_mdp.py
     python experiments/experiment_mdp.py --out my_results --episodes 2000
 
-Maps: only mdp_cliff.json and mdp_slippery.json (made for these experiments). Both start
-from the values in their config; the sweep changes one parameter at a time.
+Maps: mdp_cliff.json and mdp_slippery.json (made for these experiments). Both start from the
+values in their config; the sweep changes one parameter at a time. The recap uses the two demo
+maps mdp_living_noise.json and mdp_gamma.json, one map per row of the parameter recap.
 """
 from __future__ import annotations
 
@@ -70,6 +74,32 @@ SWEEP = {
     "living_reward": ([-3.0, -0.2], [-4, -3, -2, -1.5, -1, -0.5, -0.2]),
     "noise": ([0.5, 2.0], [0, 0.25, 0.5, 0.75, 1, 1.5, 2]),
 }
+
+# Parameter recap: the demo maps and the rows checked on them. Each row is
+# (map, parameter shown, overrides of the config, behaviour the recap expects). The rows are the
+# same as the tests in tests/test_mdp.py (test_living_reward_rows, test_noise_rows, test_gamma_rows).
+RECAP_MAPS = {"living_noise": "mdp_living_noise.json", "gamma": "mdp_gamma.json"}
+RECAP_HORIZON = {"living_noise": 300, "gamma": 2000}   # turns followed exactly (gamma 0.999 is slow)
+RECAP_ROWS = [
+    ("living_noise", "living_reward", {"living_reward": 2}, "stays"),
+    ("living_noise", "living_reward", {"living_reward": -0.2}, "safe"),
+    ("living_noise", "living_reward", {"living_reward": -1}, "risky"),
+    ("living_noise", "living_reward", {"living_reward": -5}, "death"),
+    ("living_noise", "noise", {"noise": 0, "living_reward": -1}, "safe"),
+    ("living_noise", "noise", {"noise": 0.5, "living_reward": -1}, "risky"),
+    ("living_noise", "noise", {"noise": 2, "living_reward": -1}, "safe"),
+    ("living_noise", "noise", {"noise": 10, "living_reward": -1}, "stays"),
+    ("living_noise", "noise", {"noise": 10, "living_reward": -3}, "death"),
+    ("gamma", "gamma", {"gamma": 0.5, "living_reward": -1}, "risky"),
+    ("gamma", "gamma", {"gamma": 0.99, "living_reward": -1}, "safe"),
+    ("gamma", "gamma", {"gamma": 0.5, "living_reward": 0}, "risky"),
+    ("gamma", "gamma", {"gamma": 0.9, "living_reward": 0}, "safe"),
+    ("gamma", "gamma", {"gamma": 0.999, "living_reward": 0}, "safe"),
+    ("gamma", "gamma", {"gamma": 0.99, "living_reward": 0.5}, "stays"),
+]
+SAFE_DEATH = 0.005    # P(death) below this: the policy counts as safe
+STAYS_DONE = 0.01     # P(goal) + P(death) below this: the policy never finishes
+DEATH_MOSTLY = 0.5    # P(death) at or above this: the policy counts as a death policy
 
 # Figures: one colour per strategy, recessive text and grid (same style as the search script)
 COLOR_POLICY = "#257de0"
@@ -441,6 +471,72 @@ def plan_vs_policy_experiments(results: dict, solved: dict, out: pathlib.Path) -
     save_figure(fig, out, "mdp_plan_vs_policy")
 
 
+def exact_outcome(mdp, policy: dict, horizon: int) -> tuple[str, float, float]:
+    """Follow the policy EXACTLY (the whole distribution over states, no sampling) for `horizon`
+    steps. Returns (behaviour, P(goal), P(death)), behaviour one of:
+    'stays'  never reaches the goal and never dies   'safe'   reaches the goal, never dies
+    'risky'  some deaths, but under half             'death'  dies more often than not."""
+    dist, p_goal, p_dead = {mdp.initial_state(): 1.0}, 0.0, 0.0
+    for _ in range(horizon):
+        nxt = {}
+        for s, p in dist.items():
+            for q, s2 in mdp.transitions(s, policy[s]):
+                if s2 == GOAL:
+                    p_goal += p * q
+                elif s2 == DEAD:
+                    p_dead += p * q
+                else:
+                    nxt[s2] = nxt.get(s2, 0.0) + p * q
+        dist = nxt
+    if p_goal + p_dead < STAYS_DONE:
+        kind = "stays"
+    elif p_dead < SAFE_DEATH:
+        kind = "safe"
+    else:
+        kind = "risky" if p_dead < DEATH_MOSTLY else "death"
+    return kind, p_goal, p_dead
+
+
+def recap_experiments(out: pathlib.Path) -> None:
+    """The parameter recap on its two demo maps: one row per (parameter, value), the behaviour
+    of the optimal policy and its exact chances of reaching the goal or dying."""
+    rows, panels = [], []
+    for map_name, param, overrides, expected in RECAP_ROWS:
+        mdp = load_mdp(str(CONFIGS / RECAP_MAPS[map_name]), **overrides)
+        vi = value_iteration(mdp, THETA, MAX_ITER)
+        kind, p_goal, p_dead = exact_outcome(mdp, vi.policy, RECAP_HORIZON[map_name])
+        route = intended_route(mdp, vi.policy)
+        finishes = route and mdp.is_terminal(mdp.intended(*route[-1]))
+        rows.append({
+            "map": RECAP_MAPS[map_name], "parameter": param, "value": overrides[param],
+            "living_reward": mdp.living_reward, "noise": mdp.noise, "gamma": mdp.gamma,
+            "V_start": round(vi.V[mdp.initial_state()], 3),
+            "behaviour": kind, "expected": expected, "as_expected": kind == expected,
+            "P_goal": pct(p_goal), "P_death": pct(p_dead),
+            "route": describe_route(mdp, route).split(":")[0] if finishes else "never reaches the goal",
+        })
+        panels.append((map_name, param, overrides, mdp, vi, route if finishes else None, kind))
+    save_table(pd.DataFrame(rows), out, "mdp_recap")
+
+    # One figure: a row of panels per parameter, the policy's route on its map.
+    groups = list(dict.fromkeys(p[1] for p in panels))
+    ncols = max(sum(p[1] == g for p in panels) for g in groups)
+    fig, axes = plt.subplots(len(groups), ncols, figsize=(ncols * 4.2, len(groups) * 3.0), squeeze=False)
+    for i, group in enumerate(groups):
+        mine = [p for p in panels if p[1] == group]
+        for j in range(ncols):
+            ax = axes[i][j]
+            if j >= len(mine):
+                ax.axis("off")
+                continue
+            _, param, overrides, mdp, vi, route, kind = mine[j]
+            label = ", ".join(f"{k} {v:g}" for k, v in overrides.items())
+            draw_map(ax, mdp, None, route, f"{label}\n{kind}")
+    fig.suptitle("Parameter recap: the optimal policy's route on each demo map; red dots = jumps that can kill",
+                 fontsize=10, x=0.01, ha="left", color=COLOR_TEXT)
+    save_figure(fig, out, "mdp_recap_routes")
+
+
 def main(argv: list[str] | None = None) -> None:
     global EPISODES
     parser = argparse.ArgumentParser(description="Regenerate every table and figure of the MDP lens.")
@@ -460,6 +556,8 @@ def main(argv: list[str] | None = None) -> None:
     sweep_experiments(out)
     print("Search plan vs MDP policy")
     plan_vs_policy_experiments(results, solved, out)
+    print("Parameter recap on the demo maps")
+    recap_experiments(out)
     print(f"done: results in {out.resolve()}")
 
 
