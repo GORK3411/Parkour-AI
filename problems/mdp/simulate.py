@@ -6,7 +6,7 @@ global `random`, so the same seed always gives the same episode.
 from __future__ import annotations
 
 import random
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from problems.mdp.mdp_problem import DEAD, GOAL, LOSE_TURN, MDP
 from problems.search.fringes import UCSFringe
@@ -19,6 +19,7 @@ class Episode:
     actions: list = field(default_factory=list)
     rewards: list = field(default_factory=list)
     outcome: str = "max_steps"                    # goal | dead | max_steps | stuck
+    replans: int = 0                              # searches run after the first (replanning only)
 
     @property
     def total_reward(self) -> float:
@@ -84,22 +85,64 @@ def simulate_plan(mdp: MDP, plan: list, seed: int, max_steps: int) -> Episode:
     return run_episode(mdp, choose, random.Random(seed), max_steps)
 
 
-def search_plan(mdp: MDP) -> list:
-    """The optimal deterministic plan to the MDP goal (UCS, fewest turns), as a list of actions.
-    Empty if the goal cannot be reached."""
-    problem = SearchProblem(mdp.world, [mdp.runner], [mdp.goal])
+def search_plan(mdp: MDP, state=None) -> list:
+    """The optimal deterministic plan to the MDP goal (UCS, fewest turns), as a list of actions,
+    from `state` (default: the start). Empty if the goal cannot be reached.
+    The search lens starts every runner between turns, so `state` must not be mid-turn
+    (it never is when we replan: every failure ends the turn)."""
+    runner = mdp.runner
+    if state is not None:
+        runner = replace(runner, start=state.pos, stamina=state.stamina)
+    problem = SearchProblem(mdp.world, [runner], [mdp.goal])
     node, _ = graph_search(problem, UCSFringe())
     return [] if node is None else node.path()
 
 
+def simulate_replanning(mdp: MDP, seed: int, max_steps: int) -> Episode:
+    """The search plan with a plan B: follow it while every outcome is the intended one;
+    as soon as an outcome differs (a slip, a failed jump or obstacle), search again from
+    where the runner really is and follow the new plan. A lost turn is forced by the world.
+    The episode is 'stuck' only if no route to the goal exists any more.
+    Unlike the MDP policy, every new plan still assumes that nothing will fail."""
+    plans = {}                     # state -> plan from it (search is deterministic: cache it)
+    todo, expected, searches = [], None, 0
+
+    def choose(s):
+        nonlocal todo, expected, searches
+        if s.skip:                 # the world takes this turn; replan afterwards
+            expected = None
+            return LOSE_TURN
+        if s != expected or not todo:          # start, or things did not go as planned
+            if s.chain:            # cannot happen (a failure ends the turn), but never plan mid-chain
+                return None
+            if s not in plans:
+                plans[s] = search_plan(mdp, s)
+            todo = list(plans[s])
+            searches += 1
+            if not todo:
+                return None        # no route to the goal from here
+        a = todo.pop(0)
+        expected = mdp.intended(s, a)
+        return a
+
+    ep = run_episode(mdp, choose, random.Random(seed), max_steps)
+    ep.replans = max(0, searches - 1)
+    return ep
+
+
 def compare_plan_and_policy(mdp: MDP, plan: list, policy: dict, episodes: int,
                             seed: int, max_steps: int) -> dict:
-    """Run both for `episodes` episodes. Episode i uses seed + i for BOTH, so they face the
-    same random numbers. Returns, for 'plan' and 'policy': goal / dead / stuck / timeout
-    rates, mean total reward and mean turns over the episodes that reached the goal."""
+    """Run the blind plan, the replanning plan and the policy for `episodes` episodes each.
+    Episode i uses seed + i for ALL three, so they face the same random numbers.
+    Returns, for 'plan', 'replan' and 'policy': goal / dead / stuck / max_steps rates, mean
+    total reward, mean turns over the episodes that reached the goal, mean replans."""
+    runs = {
+        "plan": lambda i: simulate_plan(mdp, plan, seed + i, max_steps),
+        "replan": lambda i: simulate_replanning(mdp, seed + i, max_steps),
+        "policy": lambda i: simulate_policy(mdp, policy, seed + i, max_steps),
+    }
     results = {}
-    for name, run in (("plan", lambda i: simulate_plan(mdp, plan, seed + i, max_steps)),
-                      ("policy", lambda i: simulate_policy(mdp, policy, seed + i, max_steps))):
+    for name, run in runs.items():
         eps = [run(i) for i in range(episodes)]
         rate = lambda outcome: sum(e.outcome == outcome for e in eps) / episodes
         reached = [e.turns for e in eps if e.outcome == "goal"]
@@ -108,5 +151,6 @@ def compare_plan_and_policy(mdp: MDP, plan: list, policy: dict, episodes: int,
             "stuck": rate("stuck"), "max_steps": rate("max_steps"),
             "mean_reward": sum(e.total_reward for e in eps) / episodes,
             "mean_turns_to_goal": sum(reached) / len(reached) if reached else None,
+            "mean_replans": sum(e.replans for e in eps) / episodes,
         }
     return results

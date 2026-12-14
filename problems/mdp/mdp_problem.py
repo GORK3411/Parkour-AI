@@ -28,6 +28,9 @@ marked (PLACEHOLDER) below are our assumptions until the group decides them.
     20% -> 30% -> 40%).
   - A failed obstacle (PLACEHOLDER, "what a failed high wall does" is still open): the
     runner stays on its cell, pays the stamina, and the chain breaks (the turn ends).
+  - noise (config "mdp" block, default 1): multiplies EVERY failure probability above, the
+    slip chance 1 - p included (capped at 1). noise 0 = the deterministic world of the search
+    lens, noise 2 = everything fails twice as often. Used for the noise sweep.
 Only a failed jump can kill; every other outcome lands on a legal cell.
 """
 from __future__ import annotations
@@ -78,7 +81,8 @@ def jump_line(src: Pos, dest: Pos) -> list[Pos]:
 
 
 class MDP:
-    def __init__(self, world: World, runner: Player, goal: Pos, rewards: dict, gamma: float):
+    def __init__(self, world: World, runner: Player, goal: Pos, rewards: dict, gamma: float,
+                 noise: float = 1.0):
         self.world = world
         self.runner = runner
         self.goal = goal
@@ -86,6 +90,7 @@ class MDP:
         self.death_reward = rewards["death_reward"]
         self.living_reward = rewards["living_reward"]
         self.gamma = gamma
+        self.noise = noise
         self.probs = world.probs
         self._model = None   # filled on first use by model()
 
@@ -130,7 +135,7 @@ class MDP:
             return 0.0      # walk, drop, rest, END_TURN never fail by themselves
         if not action.ends_turn:                       # an obstacle: chain penalty
             fail += p["chain_penalty"] * state.chain
-        return min(max(fail, 0.0), 1.0)
+        return min(max(fail * self.noise, 0.0), 1.0)
 
     def is_dead(self, src: Pos, cell: Pos) -> bool:
         """A fall from src onto cell kills: a pit, or more than safe_drop levels lower.
@@ -155,7 +160,8 @@ class MDP:
     def _success(self, state: MDPState, action: Action, p: float) -> list:
         """The action works (rules.apply); landing on a slippery cell may still slip."""
         moved = rules.apply(state.pstate, action, self.runner, self.world)
-        stay = 1.0 if action.dest is None else rules.slip_success_prob(self.world, action.dest)
+        slip = 0.0 if action.dest is None else 1 - rules.slip_success_prob(self.world, action.dest)
+        stay = 1 - min(slip * self.noise, 1.0)
         outcomes = [(p * stay, self._settle(moved))]
         if stay < 1:
             # Slip: the move happened, but the turn ends now (a chain breaks) and the next is lost.
@@ -182,6 +188,13 @@ class MDP:
                 fallen = PlayerState(cell, paid.stamina, 0)
                 outcomes.append((q, self._settle(rules.end_turn(fallen, self.runner))))
         return outcomes
+
+    def intended(self, state, action: Action):
+        """The next state if nothing goes wrong (the deterministic rules). A sampled outcome
+        that differs from it means a failure or a slip happened."""
+        if state.skip:
+            return self.transitions(state, action)[0][1]
+        return self._settle(rules.apply(state.pstate, action, self.runner, self.world))
 
     # =========================================================================
     # Rewards
@@ -248,11 +261,17 @@ def single_goal(world: World) -> Pos:
     return goals[0]
 
 
-def load_mdp(path: str, gamma: float | None = None) -> MDP:
-    """Build the MDP from a config file. Uses the first runner; rewards and gamma come from
-    the "mdp" block (gamma can be overridden, e.g. by the --gamma flag)."""
+def load_mdp(path: str, gamma: float | None = None, living_reward: float | None = None,
+             death_reward: float | None = None, goal_reward: float | None = None,
+             noise: float | None = None) -> MDP:
+    """Build the MDP from a config file. Uses the first runner; rewards, gamma and noise come
+    from the "mdp" block. Any argument that is not None overrides the config value (this is how
+    the demo flags and the experiment sweeps change them)."""
     world, runners, _ = rules.load_config(path)
     with open(path) as f:
         params = json.load(f)["mdp"]
+    overrides = {"gamma": gamma, "living_reward": living_reward, "death_reward": death_reward,
+                 "goal_reward": goal_reward, "noise": noise}
+    params.update({k: v for k, v in overrides.items() if v is not None})
     goal = tuple(params["goal"]) if "goal" in params else single_goal(world)
-    return MDP(world, runners[0], goal, params, params["gamma"] if gamma is None else gamma)
+    return MDP(world, runners[0], goal, params, params["gamma"], params.get("noise", 1.0))

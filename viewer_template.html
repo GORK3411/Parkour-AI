@@ -24,6 +24,11 @@
   .chips { margin-left: auto; display: flex; gap: 6px; padding-bottom: 4px; flex-wrap: wrap; }
   .chip { background: var(--paper); border: 1px solid var(--line); border-radius: 999px; padding: 5px 11px; font-size: 12px; }
   .chip b { font-weight: 600; }
+  .variants { display: none; align-items: center; gap: 6px; margin-top: 12px; font-size: 12px; color: var(--muted); }
+  .variants button { font: 600 12px "JetBrains Mono", monospace; background: var(--paper); color: var(--ink); border: 1px solid var(--line);
+                     border-radius: 999px; padding: 5px 12px; cursor: pointer; }
+  .variants button:hover { border-color: var(--ink); }
+  .variants button.on { background: var(--red); border-color: var(--red); color: var(--paper); }
   .board { flex: 1; min-height: 0; position: relative; }
   .board svg { position: absolute; inset: 0; width: 100%; height: 100%; transition: opacity .15s; }
   .board svg.turning { opacity: .15; }
@@ -72,6 +77,8 @@
     <div class="sub" id="sub"></div>
     <div class="chips mono" id="chips"></div>
   </div>
+  <!-- MDP only: one button per precomputed living reward (demo.py --living-rewards) -->
+  <div class="variants" id="variants"></div>
   <div class="board"><div class="rot"><button id="rotl" aria-label="Rotate left" title="Rotate left (Q)">⟲</button><span class="mono" id="rotv">0°</span><button id="rotr" aria-label="Rotate right" title="Rotate right (E)">⟳</button></div><svg id="svg" preserveAspectRatio="xMidYMid meet"></svg><div class="nosol" id="nosol"><div></div></div></div>
   <div class="ctrl">
     <button id="prev" aria-label="Previous move" title="Previous (←)">←</button>
@@ -104,7 +111,7 @@
       <!-- one entry per player, added by the script -->
     </div>
   </div>
-  <div class="keys"><kbd>←</kbd> <kbd>→</kbd> step · <kbd>space</kbd> play · <kbd>Home</kbd> <kbd>End</kbd> first / last · <kbd>Q</kbd> <kbd>E</kbd> rotate</div>
+  <div class="keys"><kbd>←</kbd> <kbd>→</kbd> step · <kbd>space</kbd> play · <kbd>Home</kbd> <kbd>End</kbd> first / last · <kbd>Q</kbd> <kbd>E</kbd> rotate<span id="vkeys"></span></div>
 </aside>
 
 <script>
@@ -125,8 +132,9 @@ const EDGES = W.obstacles || [];
 const MAXH = Math.max(1, ...W.heights.flatMap((row, r) => row.filter((h, c) => !PITS.has(key(r, c)))));
 
 /* ---------- frames ---------- */
-const FRAMES = DATA.frames || [];
-const N = Math.max(0, FRAMES.length - 1);
+// let, not const: switching variant (living reward) swaps in another run's frames and stats
+let FRAMES = DATA.frames || [];
+let N = Math.max(0, FRAMES.length - 1);
 const OBST = ["LOW_WALL", "BARS", "HIGH_WALL"];
 const NOTE = {
   START: "Initial state", WALK: "1 cell · ends turn", DROP: "2+ levels down · ends turn",
@@ -331,18 +339,21 @@ svg.setAttribute("viewBox", `0 0 ${VW} ${VH}`);
 const pad2 = n => String(n).padStart(2, "0");
 
 /* header */
-const st = DATA.stats || {};
+let st = DATA.stats || {};
 $("sub").innerHTML = `${DATA.lens === "mdp" ? "MDP" : (DATA.lens || "search").replace(/^./, c => c.toUpperCase())} lens<br>frame viewer`;
 const chip = (html) => `<span class="chip">${html}</span>`;
-$("chips").innerHTML = [
+const drawChips = () => $("chips").innerHTML = [
   st.algo && chip(`<b>${st.algo}</b>${st.heuristic ? " · " + st.heuristic : ""}`),
   st.cost !== undefined && chip(`cost <b>${st.cost}</b>`),
   st.expanded !== undefined && chip(`<b>${st.expanded}</b> expanded`),
   st.gamma !== undefined && chip(`γ <b>${st.gamma}</b>`),
+  st.living_reward !== undefined && chip(`living <b>${st.living_reward}</b>`),
+  st.noise !== undefined && st.noise !== 1 && chip(`noise <b>${st.noise}</b>`),
   st.iterations !== undefined && chip(`<b>${st.iterations}</b> iterations`),
   st.V_start !== undefined && chip(`V(start) <b>${st.V_start}</b>`),
   st.outcome !== undefined && chip(`<b>${st.outcome}</b> · reward ${st.total_reward}`)
 ].filter(Boolean).join("");
+drawChips();
 
 /* legend: one entry per player, in its colour */
 if (FRAMES.length) $("leg").insertAdjacentHTML("beforeend", FRAMES[0].players.map(p => {
@@ -455,6 +466,28 @@ if (!FRAMES.length) {
   $("kind").textContent = "NO SOLUTION";
 }
 go(0);
+
+/* ---------- variants: the same MDP solved for several living rewards ---------- */
+const VARIANTS = DATA.variants || [];
+function useVariant(k) {
+  const v = VARIANTS[k];
+  FRAMES = v.frames; N = Math.max(0, FRAMES.length - 1); st = v.stats;
+  slider.max = N;
+  drawChips();
+  document.querySelectorAll("#variants button").forEach((b, j) => b.classList.toggle("on", j === k));
+  play(false);
+  go(0);
+}
+if (VARIANTS.length) {
+  const box = $("variants");
+  box.style.display = "flex";
+  box.innerHTML = `${VARIANTS[0].name}:` + VARIANTS.map((v, k) =>
+    `<button title="Policy solved with ${v.name} ${v.value} (keys 1-${VARIANTS.length})">${v.value}</button>`).join("");
+  $("vkeys").innerHTML = ` · <kbd>1</kbd>–<kbd>${VARIANTS.length}</kbd> ${VARIANTS[0].name}`;
+  box.querySelectorAll("button").forEach((b, k) => b.onclick = () => useVariant(k));
+  document.addEventListener("keydown", e => { const k = +e.key - 1; if (k >= 0 && k < VARIANTS.length) useVariant(k); });
+  useVariant(DATA.variant || 0);
+}
 </script>
 </body>
 </html>

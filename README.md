@@ -41,7 +41,8 @@ Run every script from the repository root, because the modules import each other
 | Tests: rules, search, game (alpha-beta = minimax), MDP (VI and PI agree, transition model); RL is a skipped TODO placeholder | `tests/`                                                        | Done: `python -m pytest` (see [TESTING.md](TESTING.md))                           |
 | Experiments: search tables and figures                                                                                       | `experiments/experiment_search.py`                              | Done: writes `results/`                                                           |
 | Experiments: game 2 × 2 (30 games per cell, node counts)                                                                     | `experiment_game.py`                                            | Done: `python experiment_game.py` (prints the results; not yet in `experiments/`) |
-| Experiments: MDP, RL                                                                                                         | `experiments/experiment_mdp.py`, `experiments/experiment_rl.py` | Empty files for now                                                               |
+| Experiments: MDP (model, VI vs PI convergence, policy maps, γ / living reward / noise sweep, plan vs replan vs policy)       | `experiments/experiment_mdp.py`, maps `mdp_cliff.json`, `mdp_slippery.json` | Done: writes `results/` (about 3 min)                                  |
+| Experiments: RL                                                                                                              | `experiments/experiment_rl.py`                                  | Empty file for now                                                                |
 
 ---
 
@@ -306,6 +307,10 @@ CLAUDE.md); they are all read from the config.
 | T    | `MDP.transitions(s, a) -> [(p, s')]`                   | `rules.apply` for success, plus the failures below                       |
 | R    | `MDP.reward(s, a, s')`                                 | `living_reward` per turn that ends, `+ goal_reward` / `+ death_reward`   |
 | γ    | config `mdp.gamma` or `--gamma`                        |                                                                          |
+| noise | config `mdp.noise` (default 1) or `--noise`           | Multiplies every failure and slip probability (capped at 1); 0 = deterministic world |
+
+The demo flags `--gamma`, `--living-reward`, `--death-reward`, `--goal-reward` and `--noise`
+override the config's `mdp` block (`load_mdp(path, gamma=..., living_reward=..., noise=...)` in code).
 
 Failures (`probs` keys):
 
@@ -326,6 +331,7 @@ pi = policy_iteration(mdp, theta=1e-6, max_iter=1000)
 vi.V, vi.policy, vi.iterations, vi.history       # history: max |ΔV| per sweep (convergence)
 plan = search_plan(mdp)                          # UCS plan in the deterministic world
 compare_plan_and_policy(mdp, plan, vi.policy, episodes=500, seed=0, max_steps=100)
+# -> rates for 'plan' (blind), 'replan' (searches again after any unexpected outcome) and 'policy'
 ```
 
 Demo:
@@ -334,6 +340,19 @@ Demo:
 python demo.py mdp --config config.json                         # rollout of π, seed 0
 python demo.py mdp --config config.json --algo pi --gamma 0.95 --seed 1
 python demo.py mdp --config config.json --view iterations --every 2
+python demo.py mdp --config mdp_cliff.json --living-reward -3   # costly turns: the policy takes the deadly short row
+python demo.py mdp --config mdp_cliff.json --noise 2            # riskier world: the safe detour
+```
+
+On `mdp_cliff.json` the page has a **living reward selector**: the demo
+solves the MDP once per value in the config's `mdp.demo_living_rewards` (or `--living-rewards -3 -1 -0.2`)
+and the buttons (or keys 1, 2, 3) switch between the runs. `--living-reward X` gives a single run.
+
+Experiments (every MDP table and figure of the report, fixed seeds, written to `results/`):
+
+```bash
+python experiments/experiment_mdp.py                 # 1000 episodes per setting
+python experiments/experiment_mdp.py --episodes 200  # faster
 ```
 
 Every frame shows V (red heatmap and value) and π (arrows; dashed = jump, `R` = rest, `E` = end

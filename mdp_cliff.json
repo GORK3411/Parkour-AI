@@ -1,0 +1,56 @@
+{
+  "_comment": "MDP experiment map (experiments/experiment_mdp.py). 4x9, one runner from (3,0) to the goal (3,8). Short way: the bottom row, 7 turns, with two jumps over pits (each fails 10% of the time and a failure lands in the pit). Safe way: up the left column, along the top row and down the right column, about 9 to 11 turns. Rows 1-2 are a 2-row pit band (too wide to jump across). All heights 1. ALL NUMBERS ARE PLACEHOLDERS (see CLAUDE.md 'Still to decide').",
+
+  "grid": [
+    [1, 1, 1, 1, 1, 1, 1, 1, 1],
+    [1, 0, 0, 0, 0, 0, 0, 0, 1],
+    [1, 0, 0, 0, 0, 0, 0, 0, 1],
+    [1, 1, 0, 1, 1, 0, 1, 1, -1]
+  ],
+
+  "heights": [
+    [1, 1, 1, 1, 1, 1, 1, 1, 1],
+    [1, 1, 1, 1, 1, 1, 1, 1, 1],
+    [1, 1, 1, 1, 1, 1, 1, 1, 1],
+    [1, 1, 1, 1, 1, 1, 1, 1, 1]
+  ],
+
+  "h_edges": [
+    [0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0]
+  ],
+
+  "v_edges": [
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0]
+  ],
+
+  "probs": {
+    "_comment": "PLACEHOLDERS, same values as config.json.",
+    "jump_fail_base": 0.1,
+    "jump_fail_per_cell": 0.05,
+    "high_wall_fail": 0.05,
+    "high_wall_fail_low_stamina": 0.2,
+    "low_stamina_threshold": 2,
+    "low_wall_fail": 0.05,
+    "bars_fail": 0.1,
+    "chain_penalty": 0.1
+  },
+
+  "mdp": {
+    "_comment": "PLACEHOLDERS. Normal values of the sweep: living_reward -1, gamma 0.9, noise 1. death_reward -20 (a death costs as much as 20 turns). demo_living_rewards: the values demo.py solves so the page can switch between them (-3 risky short row, -1 normal, -0.2 safe detour).",
+    "goal_reward": 10,
+    "death_reward": -20,
+    "living_reward": -1,
+    "gamma": 0.9,
+    "noise": 1,
+    "demo_living_rewards": [-3, -1, -0.2]
+  },
+
+  "runners": [
+    {"start": [3, 0], "stamina": 5, "climb": 2, "max_stamina": 5, "jump_length": 2, "safe_drop": 2}
+  ]
+}
