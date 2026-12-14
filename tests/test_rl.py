@@ -16,8 +16,9 @@ from problems.rl import (
 
 ROOT = Path(__file__).parent.parent
 TINY = str(Path(__file__).parent / "configs" / "mdp_tiny.json")
-CLIFF = str(ROOT / "mdp_cliff.json")
-SLIPPERY = str(ROOT / "mdp_slippery.json")
+EXP_CONFIGS = ROOT / "experiments" / "configs"
+CLIFF = str(EXP_CONFIGS / "mdp_cliff.json")
+SLIPPERY = str(EXP_CONFIGS / "mdp_slippery.json")
 RL = load_rl_settings(TINY)          # every number the tests use comes from here
 
 

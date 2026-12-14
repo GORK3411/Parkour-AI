@@ -1,7 +1,7 @@
 import json
 import sys
 
-def update_config(num_runners, num_chasers, base_config="config_complex.json", out_config="config_custom.json"):
+def update_config(num_runners, num_chasers, base_config="experiments/configs/config_complex.json", out_config="experiments/configs/config_custom.json"):
     with open(base_config, "r") as f:
         config = json.load(f)
 

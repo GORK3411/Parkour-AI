@@ -1,0 +1,77 @@
+{
+  "_comment": "MDP demo map for the LIVING REWARD and NOISE rows of the parameter recap. 9x15, one runner from (8,0) to the goal (8,14). Pillars (height 4: too high to climb, higher than every takeoff) are walls: they block jumps. Three ways to the goal: (1) SAFE ZIGZAG: up the left column, rows 4, 2 and 0, then down the right column, about 30 turns; no move can kill (jumps along it fall on solid ground), and it crosses one pit at (2,14) with BARS (a failed bars move leaves the runner where it is). (2) RISKY LANE, row 6: stepping stones between 2-wide pit gaps, about 7 turns, about 35% death. (3) DEATH JUMP, row 8: one 12-cell jump from (8,2) over a pit chasm, 3 turns, fails 60% (0.1 + 0.05 x 10) and a failure lands in the chasm. The runner can jump 12 cells (jump_length 12, max_stamina 24 to pay 2 x 12). ALL NUMBERS ARE PLACEHOLDERS.",
+
+  "grid": [
+    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0],
+    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+    [1, 1, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 1, 1],
+    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+    [1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1]
+  ],
+
+  "heights": [
+    [4, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+    [4, 1, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 1],
+    [4, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 4, 1],
+    [4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 1, 4, 1],
+    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 4, 1],
+    [1, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 1],
+    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+    [1, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 1],
+    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+  ],
+
+  "h_edges": [
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  ],
+
+  "v_edges": [
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  ],
+
+  "probs": {
+    "_comment": "PLACEHOLDERS, same values as config.json.",
+    "jump_fail_base": 0.1,
+    "jump_fail_per_cell": 0.05,
+    "high_wall_fail": 0.05,
+    "high_wall_fail_low_stamina": 0.2,
+    "low_stamina_threshold": 2,
+    "low_wall_fail": 0.05,
+    "bars_fail": 0.1,
+    "chain_penalty": 0.1
+  },
+
+  "mdp": {
+    "_comment": "PLACEHOLDERS. Normal values: living_reward -1, gamma 0.9, noise 1. demo_living_rewards / demo_noises: the presets demo.py solves so the page can switch between them (see README, MDP demo maps).",
+    "goal_reward": 10,
+    "death_reward": -20,
+    "living_reward": -1,
+    "gamma": 0.9,
+    "noise": 1,
+    "demo_living_rewards": [2, -0.2, -1, -5],
+    "demo_noises": [0, 0.5, 2, 10]
+  },
+
+  "runners": [
+    {"start": [8, 0], "stamina": 24, "climb": 2, "max_stamina": 24, "jump_length": 12, "safe_drop": 2}
+  ]
+}

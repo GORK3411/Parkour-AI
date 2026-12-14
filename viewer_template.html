@@ -77,7 +77,7 @@
     <div class="sub" id="sub"></div>
     <div class="chips mono" id="chips"></div>
   </div>
-  <!-- MDP only: one button per precomputed living reward (demo.py --living-rewards) -->
+  <!-- MDP only: one button per precomputed living reward, noise or gamma (demo.py --living-rewards / --noises / --gammas) -->
   <div class="variants" id="variants"></div>
   <div class="board"><div class="rot"><button id="rotl" aria-label="Rotate left" title="Rotate left (Q)">⟲</button><span class="mono" id="rotv">0°</span><button id="rotr" aria-label="Rotate right" title="Rotate right (E)">⟳</button></div><svg id="svg" preserveAspectRatio="xMidYMid meet"></svg><div class="nosol" id="nosol"><div></div></div></div>
   <div class="ctrl">
@@ -469,7 +469,7 @@ if (!FRAMES.length) {
 }
 go(0);
 
-/* ---------- variants: the same MDP solved for several living rewards ---------- */
+/* ---------- variants: the same MDP solved for several values of one parameter ---------- */
 const VARIANTS = DATA.variants || [];
 function useVariant(k) {
   const v = VARIANTS[k];

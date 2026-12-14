@@ -35,15 +35,15 @@ Common format (every lens returns the same structure):
 The viewer draws each runner's path itself from the frames, so search needs no overlay.
 
 Example runs:
-    python demo.py search --config config.json --algo ucs
-    python demo.py search --config config.json --algo astar --heuristic h_admissible_2
-    python demo.py search --config config.json --no-open --out run.html
-    python demo.py mdp --config config.json --algo pi --gamma 0.95 --seed 1
-    python demo.py mdp --config config.json --view iterations --every 2
-    python demo.py mdp --config mdp_cliff.json --living-reward -3 --noise 0.5
-    python demo.py mdp --config mdp_cliff.json --living-rewards -3 -1 -0.2   # switch in the page
-    python demo.py rl --config mdp_cliff.json                  # Q-learning, then the learned policy
-    python demo.py rl --config mdp_cliff.json --step-size constant --alpha 0.1
+    python demo.py search --config experiments/configs/config.json --algo ucs
+    python demo.py search --config experiments/configs/config.json --algo astar --heuristic h_admissible_2
+    python demo.py search --config experiments/configs/config.json --no-open --out run.html
+    python demo.py mdp --config experiments/configs/config.json --algo pi --gamma 0.95 --seed 1
+    python demo.py mdp --config experiments/configs/config.json --view iterations --every 2
+    python demo.py mdp --config experiments/configs/mdp_cliff.json --living-reward -3 --noise 0.5
+    python demo.py mdp --config experiments/configs/mdp_cliff.json --living-rewards -3 -1 -0.2   # switch in the page
+    python demo.py rl --config experiments/configs/mdp_cliff.json             # Q-learning, then the learned policy
+    python demo.py rl --config experiments/configs/mdp_cliff.json --step-size constant --alpha 0.1
 """
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ from problems.search.search_problem import SearchProblem, checkpoints_from_grid,
 from problems.search.search_state import SearchState
 from problems.game.game_problem import GameProblem
 from problems.game.game_state import GameState
-from problems.game.adversarial import minimax, alpha_beta, expectimax, Stats
+from problems.game.adversarial import minimax, alpha_beta, expectimax, expectimax_alpha_beta, Stats
 from problems.mdp import (
     DEAD, GOAL, LOSE_TURN, MDPState, load_mdp, policy_iteration, simulate_policy, value_iteration,
 )
@@ -270,6 +270,9 @@ def run_game(params: dict) -> dict:
                 val, action = minimax(problem, state, params["depth"], stats_obj)
             elif params["algo"] == "alphabeta":
                 val, action = alpha_beta(problem, state, params["depth"], float('-inf'), float('inf'), stats_obj)
+            elif params["algo"] == "expectimax-ab":
+                val, action = expectimax_alpha_beta(
+                    problem, state, params["depth"], float("-inf"), float("inf"), stats_obj)
             else: # expectimax
                 val, action = expectimax(problem, state, params["depth"], stats_obj)
         else:
@@ -308,7 +311,9 @@ def run_game(params: dict) -> dict:
         "eval": params["eval"],
         "nodes": total_nodes,
         "rounds_left": state.rounds_left,
-        "result": "Runners win" if problem.utility(state) > 0 else "Chasers win"
+        "result": ("Runners win" if problem.utility(state) > 0
+                   else "Draw" if problem.utility(state) == 0
+                   else "Chasers win")
     }
 
     return {
@@ -422,22 +427,41 @@ def rollout_frames(mdp, V: dict, policy: dict, seed: int, max_steps: int):
     return frames, ep, total
 
 
+# Parameters the page can switch between: (parameter, flag with several values, config key).
+PRESETS = [("living_reward", "living_rewards", "demo_living_rewards"),
+           ("noise", "noises", "demo_noises"),
+           ("gamma", "gammas", "demo_gammas")]
+
+
+def preset_values(params: dict):
+    """Which parameter the page switches, and its values: the first flag given among
+    --living-rewards / --noises / --gammas; else the first config list (mdp.demo_living_rewards,
+    demo_noises, demo_gammas) whose parameter is not fixed by its own flag (e.g. --noise 2);
+    else (None, None): a single run."""
+    for name, flag, _ in PRESETS:
+        if params.get(flag):
+            return name, params[flag]
+    with open(params["config"]) as f:
+        block = json.load(f).get("mdp", {})
+    for name, _, key in PRESETS:
+        if block.get(key) and params.get(name) is None:
+            return name, block[key]
+    return None, None
+
+
 def run_mdp_variants(params: dict) -> dict:
-    """The MDP demo, solved once per living reward, so the page can switch between them live.
-    Values: --living-rewards, else the config's mdp.demo_living_rewards; with neither (or with
-    --living-reward, which asks for one value), a single run as before."""
-    values = params["living_rewards"]
-    if values is None and params["living_reward"] is None:
-        with open(params["config"]) as f:
-            values = json.load(f).get("mdp", {}).get("demo_living_rewards")
+    """The MDP demo, solved once per value of one parameter (living reward, noise or gamma), so
+    the page can switch between them live (see preset_values); otherwise a single run."""
+    name, values = preset_values(params)
     if not values:
         return run_mdp(params)
-    runs = [run_mdp({**params, "living_reward": v}) for v in values]
+    runs = [run_mdp({**params, name: v}) for v in values]
     data = dict(runs[0])
-    data["variants"] = [{"name": "living reward", "value": v, "stats": run["stats"], "frames": run["frames"]}
+    label = name.replace("_", " ")
+    data["variants"] = [{"name": label, "value": v, "stats": run["stats"], "frames": run["frames"]}
                         for v, run in zip(values, runs)]
     # start on the config's own value when it is one of them
-    config_value = load_mdp(params["config"]).living_reward
+    config_value = getattr(load_mdp(params["config"]), name)
     data["variant"] = next((k for k, v in enumerate(values) if v == config_value), 0)
     for run in runs:
         print_summary(run)
@@ -537,7 +561,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     g = sub.add_parser("game", help="runners vs chasers")
     common(g)
-    g.add_argument("--algo", choices=["minimax", "alphabeta", "expectimax"], default="alphabeta",
+    g.add_argument("--algo", choices=["minimax", "alphabeta", "expectimax", "expectimax-ab"], default="alphabeta",
                    help="algorithm used for every move")
     g.add_argument("--opponent-type", choices=["optimal", "random"], default="optimal",
                    help="how the chasers behave: optimal (use search) or random (equal chance for any legal action)")
@@ -545,7 +569,6 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--eval", choices=EVALS, default="distance",
                    help="evaluation function for states cut off at the depth limit")
     g.add_argument("--max-rounds", type=int, help="overrides the config's max_rounds")
-    g.add_argument("--seed", type=int, default=0, help="RNG seed for sampling outcomes")
 
     m = sub.add_parser("mdp", help="value or policy iteration")
     common(m)
@@ -556,6 +579,12 @@ def build_parser() -> argparse.ArgumentParser:
     m.add_argument("--living-rewards", type=float, nargs="+", metavar="R",
                    help="solve once per value and switch between them in the page "
                         "(default: the config's mdp.demo_living_rewards, if any)")
+    m.add_argument("--noises", type=float, nargs="+", metavar="N",
+                   help="solve once per noise value and switch between them in the page "
+                        "(default: the config's mdp.demo_noises, if any)")
+    m.add_argument("--gammas", type=float, nargs="+", metavar="G",
+                   help="solve once per gamma and switch between them in the page "
+                        "(default: the config's mdp.demo_gammas, if any)")
     m.add_argument("--death-reward", type=float, help="reward on death (default: the config's)")
     m.add_argument("--goal-reward", type=float, help="reward on reaching the goal (default: the config's)")
     m.add_argument("--noise", type=float,

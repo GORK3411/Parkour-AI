@@ -27,6 +27,7 @@ import pathlib
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+CONFIGS = ROOT / "experiments" / "configs"      # map names in --configs are looked up here
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "experiments"))
 
@@ -255,12 +256,12 @@ def living_reward_flip(config: str, rl: dict, episodes: int, out: pathlib.Path) 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Regenerate every table and figure of the RL lens.")
     parser.add_argument("--out", default=DEFAULT_OUT, help=f"output folder (default: {DEFAULT_OUT})")
-    parser.add_argument("--configs", nargs="+", default=DEFAULT_CONFIGS, help="maps with an \"rl\" block")
+    parser.add_argument("--configs", nargs="+", default=DEFAULT_CONFIGS, help="maps with an \"rl\" block, in experiments/configs/ or absolute paths")
     parser.add_argument("--episodes", type=int, help="override every config's episodes (quick checks)")
     args = parser.parse_args(argv)
     out = pathlib.Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    configs = [str(ROOT / c) if not pathlib.Path(c).is_absolute() else c for c in args.configs]
+    configs = [c if pathlib.Path(c).is_absolute() else str(CONFIGS / c) for c in args.configs]
     settings = {c: load_rl_settings(c) for c in configs}
     episodes_of = {c: args.episodes or settings[c]["episodes"] for c in configs}
 

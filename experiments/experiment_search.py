@@ -29,8 +29,9 @@ from collections import deque
 from itertools import count
 
 # This script lives in experiments/: put the repository root on the import path so that
-# `rules` and `problems` can be imported, and read the configs from there.
+# `rules` and `problems` can be imported. The configs are in experiments/configs/.
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+CONFIGS = ROOT / "experiments" / "configs"
 sys.path.insert(0, str(ROOT))
 
 import matplotlib
@@ -56,7 +57,7 @@ np.random.seed(SEED)
 
 DEFAULT_OUT = "results"
 
-# Search: instance name -> config file (repository root)
+# Search: instance name -> config file (in experiments/configs/)
 SEARCH_INSTANCES = {
     "small": "search_small.json",
     "medium": "search_medium.json",
@@ -128,7 +129,7 @@ class MeasuredFringe(Fringe):
 
 
 def load_search_problem(config: str) -> SearchProblem:
-    world, runners, _ = rules.load_config(str(ROOT / config))
+    world, runners, _ = rules.load_config(str(CONFIGS / config))
     return SearchProblem(world, runners, checkpoints_from_grid(world))
 
 
