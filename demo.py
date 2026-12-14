@@ -35,13 +35,13 @@ Common format (every lens returns the same structure):
 The viewer draws each runner's path itself from the frames, so search needs no overlay.
 
 Example runs:
-    python demo.py search --config config.json --algo ucs
-    python demo.py search --config config.json --algo astar --heuristic h_admissible_2
-    python demo.py search --config config.json --no-open --out run.html
-    python demo.py mdp --config config.json --algo pi --gamma 0.95 --seed 1
-    python demo.py mdp --config config.json --view iterations --every 2
-    python demo.py mdp --config mdp_cliff.json --living-reward -3 --noise 0.5
-    python demo.py mdp --config mdp_cliff.json --living-rewards -3 -1 -0.2   # switch in the page
+    python demo.py search --config experiments/configs/config.json --algo ucs
+    python demo.py search --config experiments/configs/config.json --algo astar --heuristic h_admissible_2
+    python demo.py search --config experiments/configs/config.json --no-open --out run.html
+    python demo.py mdp --config experiments/configs/config.json --algo pi --gamma 0.95 --seed 1
+    python demo.py mdp --config experiments/configs/config.json --view iterations --every 2
+    python demo.py mdp --config experiments/configs/mdp_cliff.json --living-reward -3 --noise 0.5
+    python demo.py mdp --config experiments/configs/mdp_cliff.json --living-rewards -3 -1 -0.2   # switch in the page
 """
 from __future__ import annotations
 

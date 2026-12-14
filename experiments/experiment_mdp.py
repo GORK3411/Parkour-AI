@@ -33,8 +33,9 @@ import sys
 import time
 
 # This script lives in experiments/: put the repository root on the import path so that
-# `rules` and `problems` can be imported, and read the configs from there.
+# `rules` and `problems` can be imported. The configs are in experiments/configs/.
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+CONFIGS = ROOT / "experiments" / "configs"
 sys.path.insert(0, str(ROOT))
 
 import matplotlib
@@ -209,7 +210,7 @@ def model_tables(out: pathlib.Path) -> dict:
     """Table 8 numbers for every map, one example transition row, and the solved MDPs."""
     rows, solved = [], {}
     for name, config in MAPS.items():
-        mdp = load_mdp(str(ROOT / config))
+        mdp = load_mdp(str(CONFIGS / config))
         model = mdp.model()
         n_actions = [len(choices) for s, choices in model.items() if choices]
         n, m = mdp.world.shape
@@ -312,7 +313,7 @@ def evaluate(mdp, policy: dict, plan: list) -> dict:
 
 def sweep_experiments(out: pathlib.Path) -> None:
     """Table 9: one parameter changed at a time on the cliff map, against the normal values."""
-    config = str(ROOT / MAPS[SWEEP_MAP])
+    config = str(CONFIGS / MAPS[SWEEP_MAP])
     normal = load_mdp(config)
     normal_values = {"gamma": normal.gamma, "living_reward": normal.living_reward, "noise": normal.noise}
 

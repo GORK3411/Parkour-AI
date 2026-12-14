@@ -32,8 +32,9 @@ import sys
 import time
 
 # This script lives in experiments/: put the repository root on the import path so that
-# `rules` and `problems` can be imported, and read the configs from there.
+# `rules` and `problems` can be imported. The configs are in experiments/configs/.
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+CONFIGS = ROOT / "experiments" / "configs"
 sys.path.insert(0, str(ROOT))
 
 import matplotlib
@@ -289,7 +290,7 @@ def game_experiments(out: pathlib.Path, depth: int, games: int, max_rounds: int,
         if only and name not in only:
             continue
         print(f" {name} ({config})")
-        world, runners, chasers = rules.load_config(str(ROOT / config))
+        world, runners, chasers = rules.load_config(str(CONFIGS / config))
         problem = GameProblem(world, runners, chasers, max_rounds=max_rounds)
 
         start = time.perf_counter()

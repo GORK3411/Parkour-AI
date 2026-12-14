@@ -21,8 +21,9 @@ from problems.mdp.simulate import sample
 from problems.mdp.solvers import q_value
 
 ROOT = Path(__file__).parent.parent
+EXP_CONFIGS = ROOT / "experiments" / "configs"   # experiment and demo maps, also tested here
 TINY = str(Path(__file__).parent / "configs" / "mdp_tiny.json")
-CONFIGS = [TINY, str(ROOT / "config.json"), str(ROOT / "config_complex.json")]
+CONFIGS = [TINY, str(EXP_CONFIGS / "config.json"), str(EXP_CONFIGS / "config_complex.json")]
 THETA = 1e-9
 
 
@@ -102,7 +103,7 @@ def test_transitions_match_hand_computation(state, action, expected):
 def test_failed_long_jump_lands_nearer_the_end():
     """config.json: jump (0,0) h3 -> (3,0) h2, distance 3, cost 2*3 - 1 = 5 -> 0, +1 -> 1.
     Fails with 0.1 + 0.05 * (3 - 2) = 0.15, split 1 : 2 over the cells (1,0) and (2,0)."""
-    mdp = load_mdp(str(ROOT / "config.json"))
+    mdp = load_mdp(str(EXP_CONFIGS / "config.json"))
     outcomes = mdp.transitions(S((0, 0), 5), A(K.JUMP, (3, 0)))
     got = sorted(((round(p, 10), s2) for p, s2 in outcomes), key=str)
     assert got == sorted([(0.85, S((3, 0), 1)), (0.05, S((1, 0), 1)), (0.1, S((2, 0), 1))], key=str)
@@ -219,7 +220,7 @@ def test_value_iteration_satisfies_bellman_and_matches_exact_solve(path):
 
 @pytest.mark.parametrize("gamma", [0.5, 0.95, 0.99])
 def test_value_and_policy_iteration_agree_for_other_gammas(gamma):
-    mdp = load_mdp(str(ROOT / "config_complex.json"), gamma=gamma)
+    mdp = load_mdp(str(EXP_CONFIGS / "config_complex.json"), gamma=gamma)
     vi = value_iteration(mdp, THETA, 100_000)
     pi = policy_iteration(mdp, THETA, 10_000)
     assert max(abs(vi.V[s] - pi.V[s]) for s in vi.V) < 1e-5
@@ -228,7 +229,7 @@ def test_value_and_policy_iteration_agree_for_other_gammas(gamma):
 def test_monte_carlo_return_matches_v_start():
     """Sampled discounted returns of the VI policy average to V(start) (within 4 standard
     errors), so the sampled world and the model the solvers use are the same."""
-    mdp = load_mdp(str(ROOT / "config_complex.json"))
+    mdp = load_mdp(str(EXP_CONFIGS / "config_complex.json"))
     vi = value_iteration(mdp, THETA, 10_000)
     start, rng, returns = mdp.initial_state(), random.Random(0), []
     for _ in range(5000):
@@ -254,7 +255,7 @@ def test_value_iteration_converges():
 # Simulation
 # =============================================================================
 def test_same_seed_same_episode():
-    mdp = load_mdp(str(ROOT / "config.json"))
+    mdp = load_mdp(str(EXP_CONFIGS / "config.json"))
     policy = value_iteration(mdp, 1e-6, 1000).policy
     a = simulate_policy(mdp, policy, seed=3, max_steps=50)
     b = simulate_policy(mdp, policy, seed=3, max_steps=50)
@@ -262,7 +263,7 @@ def test_same_seed_same_episode():
 
 
 def test_search_plan_reaches_goal_in_a_deterministic_world():
-    mdp = deterministic(load_mdp(str(ROOT / "config.json")))
+    mdp = deterministic(load_mdp(str(EXP_CONFIGS / "config.json")))
     plan = search_plan(mdp)
     assert plan
     ep = simulate_plan(mdp, plan, seed=0, max_steps=100)
@@ -273,8 +274,8 @@ def test_search_plan_reaches_goal_in_a_deterministic_world():
 # =============================================================================
 # Noise, flag overrides, replanning, the experiment maps
 # =============================================================================
-CLIFF = str(ROOT / "mdp_cliff.json")
-SLIPPERY = str(ROOT / "mdp_slippery.json")
+CLIFF = str(EXP_CONFIGS / "mdp_cliff.json")
+SLIPPERY = str(EXP_CONFIGS / "mdp_slippery.json")
 
 
 @pytest.mark.parametrize("path", [TINY, CLIFF, SLIPPERY])
@@ -360,8 +361,8 @@ def test_demo_precomputes_one_run_per_living_reward():
 # =============================================================================
 # Demo maps for the parameter recap (mdp_living_noise.json, mdp_gamma.json)
 # =============================================================================
-LIVING_NOISE = str(ROOT / "mdp_living_noise.json")
-GAMMA_MAP = str(ROOT / "mdp_gamma.json")
+LIVING_NOISE = str(EXP_CONFIGS / "mdp_living_noise.json")
+GAMMA_MAP = str(EXP_CONFIGS / "mdp_gamma.json")
 DEATH_JUMP = rules.Action(rules.Kind.JUMP, (8, 14))     # the 12-cell jump over the chasm
 
 

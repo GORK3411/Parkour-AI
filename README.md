@@ -9,13 +9,13 @@ bars, slippery cells, stamina) is modelled with four lenses from the course:
 - **MDP:** one runner in a world where moves can fail (value iteration, policy iteration).
 - **RL** (bonus, not started): Q-learning on the MDP world.
 
-Every lens uses the same movement rules and reads the same kind of config file, so changing a
-value in a config changes every lens at once. The full game rules and the plan for each lens are
-in [CLAUDE.md](CLAUDE.md).
+Every lens uses the same movement rules (written once, in `rules/`) and reads the same kind of
+config file, so changing a value in a config changes every lens at once. Every algorithm is
+written by us; the only libraries used are numpy, pandas, matplotlib and pytest.
 
 ## Setup
 
-Python 3.10 or newer, with the four libraries allowed by the brief:
+Python 3.10 or newer, with the four allowed libraries:
 
 ```bash
 pip install -r requirements.txt      # numpy, pandas, matplotlib, pytest
@@ -26,45 +26,82 @@ name (`import rules`, `from player import ...`).
 
 ---
 
+## The world in brief
+
+A **turn** is one walk, jump, drop or rest, **or** a chain of obstacles closed by `End turn`. At
+the end of every turn the player gains +1 stamina (up to `max_stamina`). An action the player
+cannot pay for cannot be done.
+
+| Action    | Effect                                                                                    | Stamina                                       | Ends turn   |
+| --------- | ----------------------------------------------------------------------------------------- | --------------------------------------------- | ----------- |
+| Walk      | 1 cell, same height or 1 lower                                                            | 0                                             | yes         |
+| Drop      | to a neighbour 2 to `safe_drop` levels lower                                              | 0                                             | yes         |
+| Jump      | straight line in 8 directions, 2 to `(h_src − h_dst) + jump_length` cells; lands at −1, 0 or +1 height | `2 × distance`, −1 if down, +1 if up | yes         |
+| Rest      | stay in place                                                                             | +2 in total                                   | yes         |
+| Low wall  | cross to the next cell                                                                    | 1                                             | no (chains) |
+| Bars      | move 2 cells, over a gap or a pit                                                         | 1                                             | no (chains) |
+| High wall | climb to a neighbour 1 to `climb` levels higher                                           | 2                                             | no (chains) |
+| End turn  | close a chain of obstacles                                                                | 0                                             | yes         |
+
+A goal (checkpoint, finish or MDP goal) counts only when the player is on its cell and **not in
+the middle of a chain**. Players cannot share a cell, except a chaser tagging a runner.
+
+What each lens adds:
+
+- **Search:** the runners cooperate; the path cost is the total number of turns (obstacles cost
+  0, the action that ends the turn costs 1). The goal is every checkpoint done by any runner.
+- **Game:** each round, every runner plays, then every chaser (one turn = one ply; runners are
+  MAX, chasers MIN). A chaser ending its move on a runner tags it out. Runners win if one reaches
+  the finish or one is still free after the round limit; chasers win if every runner is out.
+  Utility is ±1.
+- **MDP:** one runner. A move onto a slippery cell can slip (the runner loses the next turn), a
+  jump fails more often the longer it is (the runner falls on a cell along the line), walls and
+  bars can fail, and every extra obstacle in a chain adds failure chance. A fall into a pit or
+  of more than `safe_drop` levels kills. State = position, stamina, chain counter.
+
+---
+
 ## Code sections
 
-| Section      | Where                                | What it does                                                                                                                                                                                                                          |
-| ------------ | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Config files | `*.json`                             | One file = one instance: map, obstacles, player stats, probabilities, rewards. Every world parameter lives here.                                                                                                                      |
-| Players      | `player.py`                          | `Player` (fixed stats: `climb`, `max_stamina`, `jump_length`, `safe_drop`) and `PlayerState` (position, stamina, chain counter).                                                                                                      |
-| Shared rules | `rules/`                             | The movement rules, written once and used by every lens: `actions.py` (action kinds), `world.py` (config loading, cell and edge helpers), `effects.py` (stamina costs, `apply`, `end_turn`, `at_goal`), `moves.py` (`legal_actions`). |
-| Search lens  | `problems/search/`                   | `SearchState`, `SearchProblem`, one generic `graph_search` with the fringes in `fringes/` (stack, queue, priority), and `heuristics.py` (3 admissible + 1 inadmissible heuristic, admissibility and consistency checks).              |
-| Game lens    | `problems/game/`                     | `GameState`, `GameProblem` (turns, tags, terminal test, utility), and `adversarial.py` (minimax, alpha-beta, expectimax, expectimax with pruning, node counters).                                                                     |
-| MDP lens     | `problems/mdp/`                      | `mdp_problem.py` (states, transitions with failures, rewards, the `noise` multiplier), `solvers.py` (value and policy iteration), `simulate.py` (rollouts; the search plan run blindly or with replanning, against the MDP policy).    |
-| RL lens      | —                                    | Not started.                                                                                                                                                                                                                          |
-| Demo         | `demo.py`, `viewer_template.html`    | Runs one lens and shows the run step by step in a web page.                                                                                                                                                                           |
-| Experiments  | `experiments/`                       | One script per lens; each regenerates the tables and figures of the report into `results/`, with fixed seeds.                                                                                                                         |
-| Tests        | `tests/`, `pytest.ini`               | Correctness tests, mostly on small maps in `tests/configs/`.                                                                                                                                                                          |
-| Older tools  | `experiment_game.py`, `compare_heuristics.py`, `create_custom_config.py` | A first version of the game 2 × 2 (prints only), a quick A\* heuristic comparison, and a config generator (see below).                                                                        |
+| Section      | Where                               | What it does                                                                                                                                                                                                                                                         |
+| ------------ | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Players      | `player.py`                         | `Player` (fixed stats: `climb`, `max_stamina`, `jump_length`, `safe_drop`) and `PlayerState` (position, stamina, chain counter).                                                                                                                                     |
+| Shared rules | `rules/`                            | The movement rules, written once and used by every lens: `actions.py` (action kinds), `world.py` (config loading, cell and edge helpers), `effects.py` (stamina costs, `apply`, `end_turn`, `at_goal`), `moves.py` (`legal_actions`), `render.py` (matplotlib drawing). |
+| Search lens  | `problems/search/`                  | `search_state.py`, `search_problem.py`, `node.py`, one generic `graph_search` with the fringes in `fringes/` (stack, queue, priority), and `heuristics.py` (3 admissible + 1 inadmissible heuristic, admissibility and consistency checks).                          |
+| Game lens    | `problems/game/`                    | `game_state.py`, `game_problem.py` (turns, tags, terminal test, utility), and `adversarial.py` (minimax, alpha-beta, expectimax, expectimax with pruning, node counters).                                                                                            |
+| MDP lens     | `problems/mdp/`                     | `mdp_problem.py` (states, transitions with failures, rewards, the `noise` multiplier), `solvers.py` (value and policy iteration), `simulate.py` (rollouts; the search plan run blindly or with replanning, against the MDP policy).                                   |
+| RL lens      | —                                   | Not started.                                                                                                                                                                                                                                                         |
+| Demo         | `demo.py`, `viewer_template.html`   | Runs one lens and shows the run step by step in a web page.                                                                                                                                                                                                          |
+| Experiments  | `experiments/`                      | One script per lens; each regenerates the tables and figures of the report into `results/`, with fixed seeds.                                                                                                                                                       |
+| Configs      | `experiments/configs/`              | The maps used by the demo and the experiments (one JSON file = one instance).                                                                                                                                                                                        |
+| Tests        | `tests/`, `tests/configs/`, `pytest.ini` | Correctness tests, mostly on small hand-checked maps in `tests/configs/`.                                                                                                                                                                                        |
+| Config tool  | `create_custom_config.py`           | Copies `config_complex.json` with a chosen number of runners and chasers (see below).                                                                                                                                                                                |
 
-Config files in the repository:
+Config files in `experiments/configs/`:
 
-| File                                                                         | Use                                                                                         |
-| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `search_small.json`, `search_medium.json`, `search_large.json`               | Search instances (5×5, 8×8, 12×12), used by the search experiments                          |
-| `config.json`, `config_neutral.json`, `config_advantage_runner.json`, `config_advantage_chaser.json` | Game maps (1 runner vs 1 chaser) used by the game experiments: default, balanced, runner-favoured, chaser-favoured |
-| `game_neutral.json`                                                          | 6×10 game map, 3 runners vs 3 chasers, symmetric                                            |
-| `mdp_cliff.json`, `mdp_slippery.json`                                        | MDP experiment maps: a risky short row vs a safe detour; a corridor of slippery cells       |
-| `mdp_living_noise.json`, `mdp_gamma.json`                                    | MDP demo maps for the living reward, noise and γ presets (see [MDP demo maps](#mdp-demo-maps)) |
-| `config_demo.json`                                                           | 5×5 demo map with 2 runners                                                                 |
-| `config_complex.json`                                                        | General config (1 runner, 1 chaser, MDP block)                                              |
+| File                                                                                                 | Use                                                                                                    |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `search_small.json`, `search_medium.json`, `search_large.json`                                       | Search instances (5×5, 8×8, 12×12), used by the search experiments                                     |
+| `config.json`, `config_neutral.json`, `config_advantage_runner.json`, `config_advantage_chaser.json` | Game maps (1 runner vs 1 chaser) used by the game experiments: default (5×5), balanced, runner-favoured, chaser-favoured (12×12) |
+| `game_neutral.json`                                                                                  | 6×10 game map, 3 runners vs 3 chasers, symmetric                                                       |
+| `mdp_cliff.json`, `mdp_slippery.json`                                                                | MDP experiment maps: a risky short row vs a safe detour; a corridor of slippery cells                  |
+| `mdp_living_noise.json`, `mdp_gamma.json`                                                            | MDP demo maps for the living reward, noise and γ presets (see [MDP demo maps](#mdp-demo-maps))         |
+| `config_demo.json`                                                                                   | 5×5 demo map with 2 runners                                                                            |
+| `config_complex.json`                                                                                | 10×10 general config (1 runner, 1 chaser, MDP block)                                                   |
+| `config_custom.json`                                                                                 | Written by `create_custom_config.py`                                                                   |
 
-All probabilities and rewards in these files are placeholders until the group decides them (see
-"Still to decide" in [CLAUDE.md](CLAUDE.md)).
+`config.json` and `config_complex.json` hold every block (chasers, `probs`, `mdp`), so they work
+with every lens. All probabilities and rewards in these files are placeholders until the group
+decides the final values.
 
 ---
 
 ## Creating a configuration
 
 A configuration is one JSON file. Every lens reads the same file (`rules.load_config`), so the
-easiest start is to copy an existing one (`config.json` is a small complete example) and edit it.
-Then pass it to any script with `--config my_map.json`. Keys starting with `_` are notes and are
-ignored.
+easiest start is to copy an existing one (`experiments/configs/config.json` is a small complete
+example) and edit it. Then pass it to the demo with `--config my_map.json`. Keys starting with
+`_` are notes and are ignored.
 
 ### 1. Draw the map (`grid` and `heights`)
 
@@ -103,25 +140,28 @@ the MDP lens uses only the first runner.
 | `jump_length` | `≥ 2`                     | Jump reach = `(h_src − h_dst) + jump_length`                          |
 | `safe_drop`   | `≥ 0`                     | No move may land more than `safe_drop` levels lower; below 2, no drop |
 
-All six fields are required. To make a copy of `config_complex.json` with a given number of
-runners and chasers: `python create_custom_config.py <num_runners> <num_chasers>` (writes
-`config_custom.json`).
+All six fields are required. To make a copy of `experiments/configs/config_complex.json` with a
+given number of runners and chasers:
+
+```bash
+python create_custom_config.py <num_runners> <num_chasers>   # writes experiments/configs/config_custom.json
+```
 
 ### 4. MDP only: `probs` and `mdp`
 
 Search and Game ignore these two blocks, so they can be left out there.
 
-| Key                                                               | Meaning                                                                         |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `probs.jump_fail_base`, `probs.jump_fail_per_cell`                | Jump failure: base chance, plus this much per extra cell of distance            |
-| `probs.high_wall_fail`, `probs.low_wall_fail`, `probs.bars_fail`  | Obstacle failure chances                                                        |
-| `probs.high_wall_fail_low_stamina`, `probs.low_stamina_threshold` | High wall failure chance at or below this stamina                               |
-| `probs.chain_penalty`                                             | Extra failure chance per obstacle already crossed in the chain                  |
-| `mdp.goal_reward`, `mdp.death_reward`, `mdp.living_reward`        | Rewards (`living_reward` is given for every turn that ends)                     |
-| `mdp.gamma`                                                       | Discount                                                                        |
+| Key                                                               | Meaning                                                                                                          |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `probs.jump_fail_base`, `probs.jump_fail_per_cell`                | Jump failure: base chance, plus this much per extra cell of distance                                             |
+| `probs.high_wall_fail`, `probs.low_wall_fail`, `probs.bars_fail`  | Obstacle failure chances                                                                                         |
+| `probs.high_wall_fail_low_stamina`, `probs.low_stamina_threshold` | High wall failure chance at or below this stamina                                                                |
+| `probs.chain_penalty`                                             | Extra failure chance per obstacle already crossed in the chain                                                   |
+| `mdp.goal_reward`, `mdp.death_reward`, `mdp.living_reward`        | Rewards (`living_reward` is given for every turn that ends)                                                      |
+| `mdp.gamma`                                                       | Discount                                                                                                         |
 | `mdp.noise`                                                       | Optional, default `1`. Multiplies every failure and slip chance: `0` = deterministic world, `2` = twice as risky |
-| `mdp.goal`                                                        | `[row, col]` of the goal, needed only if the map has several `-1` cells         |
-| `mdp.demo_living_rewards`, `mdp.demo_noises`, `mdp.demo_gammas`   | Optional lists of values the demo solves in advance, to switch between them in the page |
+| `mdp.goal`                                                        | `[row, col]` of the goal, needed only if the map has several `-1` cells                                          |
+| `mdp.demo_living_rewards`, `mdp.demo_noises`, `mdp.demo_gammas`   | Optional lists of values the demo solves in advance, to switch between them in the page                          |
 
 Every value in the `mdp` block can be overridden from the command line (see the MDP demo flags).
 
@@ -291,7 +331,7 @@ python demo.py mdp --config my_mdp.json --algo pi --view iterations --every 2
 ```
 
 One file can serve every lens: put the `chasers`, `probs` and `mdp` blocks in the same file, as
-`config.json` does.
+`experiments/configs/config.json` does.
 
 If an array has the wrong shape or a player stat breaks its constraint, loading stops with a
 `ValueError` that names the problem (e.g. `h_edges has shape (3, 3), expected (3, 2)`).
@@ -305,8 +345,8 @@ python demo.py <lens> --config <file.json> [flags]
 ```
 
 The lens (`search`, `game` or `mdp`) comes **first**. The script runs it, prints a short summary,
-writes a self-contained web page (`demo.html` by default) and opens it in the browser.
-`python demo.py <lens> --help` lists the flags of a lens.
+writes a self-contained web page (`demo.html` by default, ignored by git) and opens it in the
+browser. `python demo.py <lens> --help` lists the flags of a lens.
 
 **Flags shared by every lens**
 
@@ -316,7 +356,7 @@ writes a self-contained web page (`demo.html` by default) and opens it in the br
 | `--out FILE`    | `demo.html` | Where the page is written                  |
 | `--no-open`     | off         | Write the page without opening the browser |
 
-**Search**
+**Search** (deterministic, so no seed)
 
 | Flag          | Choices                                                                                      | Default          |
 | ------------- | -------------------------------------------------------------------------------------------- | ---------------- |
@@ -325,34 +365,33 @@ writes a self-contained web page (`demo.html` by default) and opens it in the br
 
 **Game**
 
-| Flag              | Choices                              | Default     |
-| ----------------- | ------------------------------------ | ----------- |
-| `--algo`          | `minimax`, `alphabeta`, `expectimax` | `alphabeta` |
-| `--opponent-type` | `optimal`, `random`                  | `optimal`   |
-| `--depth`         | plies of lookahead                   | `4`         |
-| `--eval`          | `distance`                           | `distance`  |
-| `--max-rounds`    | integer                              | `50`        |
-| `--seed`          | integer                              | `0`         |
+| Flag              | Choices / meaning                                                                   | Default     |
+| ----------------- | ----------------------------------------------------------------------------------- | ----------- |
+| `--algo`          | `minimax`, `alphabeta`, `expectimax`, `expectimax-ab` (expectimax with pruning)     | `alphabeta` |
+| `--opponent-type` | `optimal` (the chasers search too) or `random` (any legal action, equal chance)     | `optimal`   |
+| `--depth`         | plies of lookahead, for each move                                                   | `4`         |
+| `--eval`          | evaluation at the depth limit: `distance`                                           | `distance`  |
+| `--max-rounds`    | round limit                                                                         | `50`        |
 
 **MDP**
 
-| Flag                         | Choices / meaning                                                         | Default                       |
-| ---------------------------- | ------------------------------------------------------------------------- | ----------------------------- |
-| `--algo`                     | `vi`, `pi`                                                                | `vi`                          |
-| `--gamma`                    | float                                                                     | config's `mdp.gamma`          |
-| `--living-reward`            | reward for every turn that ends                                           | config's `mdp.living_reward`  |
-| `--death-reward`             | reward on death                                                           | config's `mdp.death_reward`   |
-| `--goal-reward`              | reward on reaching the goal                                               | config's `mdp.goal_reward`    |
-| `--noise`                    | multiplies every failure and slip chance (`0` = deterministic)            | config's `mdp.noise`, or `1`  |
+| Flag                         | Choices / meaning                                                         | Default                            |
+| ---------------------------- | ------------------------------------------------------------------------- | ---------------------------------- |
+| `--algo`                     | `vi`, `pi`                                                                | `vi`                               |
+| `--gamma`                    | discount                                                                  | config's `mdp.gamma`               |
+| `--living-reward`            | reward for every turn that ends                                           | config's `mdp.living_reward`       |
+| `--death-reward`             | reward on death                                                           | config's `mdp.death_reward`        |
+| `--goal-reward`              | reward on reaching the goal                                               | config's `mdp.goal_reward`         |
+| `--noise`                    | multiplies every failure and slip chance (`0` = deterministic)            | config's `mdp.noise`, or `1`       |
 | `--living-rewards R [R ...]` | solve once per value; buttons in the page switch between them             | config's `mdp.demo_living_rewards` |
-| `--noises N [N ...]`         | same, one run per noise value                                             | config's `mdp.demo_noises`    |
-| `--gammas G [G ...]`         | same, one run per γ                                                       | config's `mdp.demo_gammas`    |
-| `--theta`                    | convergence threshold                                                     | `1e-6`                        |
-| `--max-iter`                 | iteration cap                                                             | `1000`                        |
-| `--view`                     | `rollout` (one run of the policy), `iterations` (values as they converge) | `rollout`                     |
-| `--every`                    | with `iterations`: one frame every k iterations                           | `10`                          |
-| `--max-steps`                | with `rollout`: length cap                                                | `50`                          |
-| `--seed`                     | integer                                                                   | `0`                           |
+| `--noises N [N ...]`         | same, one run per noise value                                             | config's `mdp.demo_noises`         |
+| `--gammas G [G ...]`         | same, one run per γ                                                       | config's `mdp.demo_gammas`         |
+| `--theta`                    | convergence threshold                                                     | `1e-6`                             |
+| `--max-iter`                 | iteration cap                                                             | `1000`                             |
+| `--view`                     | `rollout` (one run of the policy), `iterations` (values as they converge) | `rollout`                          |
+| `--every`                    | with `iterations`: one frame every k iterations                           | `10`                               |
+| `--max-steps`                | with `rollout`: length cap                                                | `50`                               |
+| `--seed`                     | seed of the rollout's random outcomes                                     | `0`                                |
 
 Only one parameter is switched in the page. The demo takes the first of `--living-rewards`,
 `--noises`, `--gammas` that is given; if none is, the first `demo_*` list of the config whose
@@ -362,15 +401,15 @@ With no list at all, it is a single run.
 **Examples**
 
 ```bash
-python demo.py search --config search_small.json                         # A*, default heuristic
-python demo.py search --config search_medium.json --algo ucs
-python demo.py search --config search_medium.json --heuristic h_inadmissible
-python demo.py game   --config config.json --algo alphabeta --depth 4
-python demo.py game   --config config.json --algo expectimax --opponent-type random --seed 1
-python demo.py mdp    --config config.json --algo pi --gamma 0.95
-python demo.py mdp    --config config.json --view iterations --every 2
-python demo.py mdp    --config mdp_cliff.json --living-reward -3 --noise 0.5
-python demo.py mdp    --config mdp_cliff.json --living-rewards -3 -1 -0.2   # switch in the page
+python demo.py search --config experiments/configs/search_small.json            # A*, default heuristic
+python demo.py search --config experiments/configs/search_medium.json --algo ucs
+python demo.py search --config experiments/configs/search_medium.json --heuristic h_inadmissible
+python demo.py game   --config experiments/configs/config.json --algo alphabeta --depth 4
+python demo.py game   --config experiments/configs/config_neutral.json --algo expectimax --opponent-type random
+python demo.py mdp    --config experiments/configs/config.json --algo pi --gamma 0.95
+python demo.py mdp    --config experiments/configs/config.json --view iterations --every 2
+python demo.py mdp    --config experiments/configs/mdp_cliff.json --living-reward -3 --noise 0.5
+python demo.py mdp    --config experiments/configs/mdp_cliff.json --living-rewards -3 -1 -0.2   # switch in the page
 ```
 
 In the page: `←` / `→` step through the run, `Space` plays / pauses, `Home` / `End` jump to the
@@ -383,21 +422,21 @@ Two maps are built so that each preset value gives a clearly different policy (t
 `tests/test_mdp.py` check every row below).
 
 ```bash
-python demo.py mdp --config mdp_living_noise.json                     # living reward presets
-python demo.py mdp --config mdp_living_noise.json --noises 0 0.5 2 10 # noise presets
-python demo.py mdp --config mdp_gamma.json                            # γ presets
+python demo.py mdp --config experiments/configs/mdp_living_noise.json                      # living reward presets
+python demo.py mdp --config experiments/configs/mdp_living_noise.json --noises 0 0.5 2 10  # noise presets
+python demo.py mdp --config experiments/configs/mdp_gamma.json                             # γ presets
 ```
 
 `mdp_living_noise.json` (9×15) has three ways to the goal: a long safe zigzag (about 30 turns,
 nothing can kill), a risky lane of stepping stones (about 7 turns, about 35 % death), and one
 12-cell death jump (3 turns, 60 % death).
 
-| Living reward | Policy                                   |
-| ------------- | ---------------------------------------- |
-| `2`           | Never goes to the goal: staying pays     |
-| `-0.2`        | The long safe zigzag                     |
-| `-1`          | The risky stepping-stone lane            |
-| `-5`          | The death jump                           |
+| Living reward | Policy                               |
+| ------------- | ------------------------------------ |
+| `2`           | Never goes to the goal: staying pays |
+| `-0.2`        | The long safe zigzag                 |
+| `-1`          | The risky stepping-stone lane        |
+| `-5`          | The death jump                       |
 
 | Noise (living reward `-1`) | Policy                                                   |
 | -------------------------- | -------------------------------------------------------- |
@@ -414,9 +453,9 @@ the jump and a high γ (`0.99`) takes the detour.
 
 ## Running the experiments
 
-Each script writes its tables (CSV + Markdown, ready to paste in the report) and figures (PNG)
-into `results/` (ignored by git). Seeds are fixed, so two runs give identical files, except the
-timing columns.
+Each script reads its maps from `experiments/configs/` and writes its tables (CSV + Markdown,
+ready to paste in the report) and figures (PNG) into `results/` (ignored by git). Seeds are fixed,
+so two runs give identical files, except the timing columns.
 
 ```bash
 python experiments/experiment_search.py    # search lens (~25 s)
@@ -426,42 +465,35 @@ python experiments/experiment_mdp.py       # MDP lens
 
 Every script takes `--out DIR` to write somewhere else.
 
-| Script                 | Extra flags                                                         | What it produces                                                                                                                                                                                                                                                                  |
-| ---------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `experiment_search.py` | —                                                                   | From the three `search_*.json` maps: instance sizes, every algorithm and heuristic (states expanded, cost, time), admissibility and consistency checks, the inadmissible counterexamples, and a figure of the states expanded.                                                     |
-| `experiment_game.py`   | `--depth` (2), `--games` (30), `--max-rounds` (50), `--maps`        | On the four game maps: the 2 × 2 experiment (runner minimax / expectimax × chaser minimax / expectimax, 30 games per cell) with win rates and nodes, a heat-map of the outcomes, and minimax vs alpha-beta node counts for depths 1 to 4.                                         |
-| `experiment_mdp.py`    | `--episodes` (1000)                                                 | On `mdp_cliff.json` and `mdp_slippery.json`: the model (S, A, T, R, γ, state counts), a transition example, VI vs PI and their convergence, the optimal policy drawn on each map, a sweep of γ / living reward / noise (table, routes, curves), and the search plan (blind and with replanning) vs the MDP policy. |
+| Script                 | Extra flags                                                  | What it produces                                                                                                                                                                                                                                                                  |
+| ---------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `experiment_search.py` | —                                                            | From the three `search_*.json` maps: instance sizes, every algorithm and heuristic (states expanded, cost, time), admissibility and consistency checks, the inadmissible counterexamples, and a figure of the states expanded.                                                     |
+| `experiment_game.py`   | `--depth` (2), `--games` (30), `--max-rounds` (50), `--maps` | On the four game maps: the 2 × 2 experiment (runner minimax / expectimax × chaser minimax / expectimax, 30 games per cell) with win rates and nodes, a heat-map of the outcomes, a summary per map, and minimax vs alpha-beta (and expectimax vs its pruned version) node counts for depths 1 to 4. |
+| `experiment_mdp.py`    | `--episodes` (1000)                                          | On `mdp_cliff.json` and `mdp_slippery.json`: the model (S, A, T, R, γ, state counts), a transition example, VI vs PI and their convergence, the optimal policy drawn on each map, a sweep of γ / living reward / noise (table, routes, curves), and the search plan (blind and with replanning) vs the MDP policy. |
 
 `experiments/experiment_rl.py` is still empty.
-
-Two older scripts in the root print their results instead of saving them:
-
-```bash
-python experiment_game.py                                                # first version of the game 2 × 2
-python compare_heuristics.py --configs search_small.json search_medium.json   # A* heuristics vs UCS
-```
 
 ---
 
 ## Running the tests
 
 ```bash
-python -m pytest            # every test
-python -m pytest -v         # one line per test
-python -m pytest tests/test_mdp.py         # one file
-python -m pytest -k consistent             # tests whose name contains "consistent"
-python -m pytest -x                        # stop at the first failure
+python -m pytest                          # every test
+python -m pytest -v                       # one line per test
+python -m pytest tests/test_mdp.py        # one file
+python -m pytest -k consistent            # tests whose name contains "consistent"
+python -m pytest -x                       # stop at the first failure
 ```
 
 `pytest.ini` puts the repository root on the import path and points pytest at `tests/`.
 
-| File                   | What it checks                                                                                                                                                                                                                                                                 |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `tests/test_rules.py`  | Config loading, stamina costs, legal actions in hand-checked positions, chains and `END_TURN`, blocking, drops, `apply`, `at_goal`                                                                                                                                             |
-| `tests/test_search.py` | UCS and A\* find the optimal cost (checked against an exhaustive solver); every strategy reaches the goal; heuristic values by hand; admissibility and consistency checks; the inadmissible counterexample                                                                     |
-| `tests/test_game.py`   | Alpha-beta returns the same root value as minimax; expectimax with pruning matches expectimax; terminal tests and scores (finish, caught, rounds out); tagging                                                                                                                  |
-| `tests/test_mdp.py`    | Transition model (probabilities sum to 1, hand-computed outcomes, failures, rewards, noise); value iteration and policy iteration agree; replanning; the policy changes expected for each living reward, noise and γ preset; the demo presets; the experiment script runs |
-| `tests/test_rl.py`     | Skipped (RL not implemented)                                                                                                                                                                                                                                                   |
+| File                   | What it checks                                                                                                                                                                                                                                                            |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tests/test_rules.py`  | Config loading, stamina costs, legal actions in hand-checked positions, chains and `END_TURN`, blocking, drops, `apply`, `at_goal`                                                                                                                                        |
+| `tests/test_search.py` | UCS and A\* find the optimal cost (checked against an exhaustive solver); every strategy reaches the goal; heuristic values by hand; admissibility and consistency checks; the inadmissible counterexample                                                                |
+| `tests/test_game.py`   | Alpha-beta returns the same root value as minimax; expectimax with pruning matches expectimax; terminal tests and scores (finish, caught, rounds out); tagging                                                                                                             |
+| `tests/test_mdp.py`    | Transition model (probabilities sum to 1, hand-computed outcomes, failures, rewards, noise); value iteration and policy iteration agree; replanning; the policy expected for each living reward, noise and γ preset; the demo presets; the experiment script runs |
+| `tests/test_rl.py`     | Skipped (RL not implemented)                                                                                                                                                                                                                                              |
 
 If you get `ModuleNotFoundError: No module named 'rules'`, you are not in the repository root.
 If it says `numpy` or `pytest`, the active Python is missing a library: activate the right
