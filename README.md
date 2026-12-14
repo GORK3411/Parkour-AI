@@ -347,6 +347,9 @@ python demo.py mdp --config mdp_cliff.json --noise 2            # riskier world:
 On `mdp_cliff.json` the page has a **living reward selector**: the demo
 solves the MDP once per value in the config's `mdp.demo_living_rewards` (or `--living-rewards -3 -1 -0.2`)
 and the buttons (or keys 1, 2, 3) switch between the runs. `--living-reward X` gives a single run.
+The same works for noise and gamma: `--noises 0 0.5 2` / `--gammas 0.5 0.9 0.99`, or the config's
+`mdp.demo_noises` / `mdp.demo_gammas`. The page switches one parameter at a time. A single value
+(`--noise 2`) fixes that parameter and the presets of another one are still shown.
 
 Experiments (every MDP table and figure of the report, fixed seeds, written to `results/`):
 
@@ -357,3 +360,69 @@ python experiments/experiment_mdp.py --episodes 200  # faster
 
 Every frame shows V (red heatmap and value) and π (arrows; dashed = jump, `R` = rest, `E` = end
 turn) for the states with the same stamina, chain and skip flag as the runner in that frame.
+
+### Demo maps for the parameter recap
+
+Two maps show every row of the team's parameter recap (living reward, noise, gamma). Each one
+switches between its presets in the page. `tests/test_mdp.py` checks every row by following the
+optimal policy exactly (probabilities, not samples).
+
+**`mdp_living_noise.json`** (9x15) has three ways to the goal. Pillars (height 4) are walls: they block jumps and cannot be climbed.
+
+| Way | Turns | Death |
+|---|---|---|
+| Safe zigzag (rows 4, 2, 0), with bars over one pit | about 30 | 0% (a failed bars move leaves the runner in place) |
+| Risky lane (row 6), stepping stones between 2-wide pit gaps | about 7 | about 35% |
+| Death jump (row 8), one 12-cell jump over the chasm | 3 | 60% |
+
+| Living reward (noise 1, gamma 0.9) | Policy |
+|---|---|
+| `1` and above (preset `2`) | never finishes: rests forever (`2 / (1 - 0.9) = 20` beats the goal's 10) |
+| `0.9` to `-0.4` (preset `-0.2`) | the safe zigzag |
+| `-0.5` to `-2.1` (preset `-1`) | the risky lane |
+| `-2.2` and below (preset `-5`) | the death jump: dying beats walking |
+
+| Noise (living reward -1, gamma 0.9) | Policy |
+|---|---|
+| `0` | the death jump, now safe: the shortest route, every jump included |
+| `0.25` to `0.6` | the death jump (risky routes are worth it) |
+| `0.7` to `1.25` | the risky lane |
+| `1.5` to `9.75` | the safe zigzag |
+| `10` | every jump and the bars always fail. With living reward -1 it stays alive forever (`-1 / 0.1 = -10` beats dying at -20). With -3 it gambles and dies about 70% of the time |
+
+**`mdp_gamma.json`** (4x10) has two ways to the goal:
+- **Short way:** walk, then one 4-cell jump that lands on the goal, about 5 turns, fails 20%.
+- **Safe way:** a detour, about 10 turns.
+
+The jump is the last move on purpose. Dying and arriving happen on the same turn, so gamma
+discounts both the same way.
+
+| Gamma | Living reward -1 | Living reward 0 |
+|---|---|---|
+| `0.01` | the short jump. Values are almost 0 except next to the goal: it barely sees it | the short jump |
+| `0.5` | the short jump (impatient) | the short jump |
+| `0.9` | the short jump (safe from 0.98) | the safe way (from 0.85) |
+| `0.99` | the safe way (patient) | the safe way |
+| `0.999` | the safe way | the safe way: route length hardly matters |
+
+With a positive living reward and gamma 0.99, it never finishes.
+
+What the maps show beyond the recap:
+- **Gamma depends on the map.** On `mdp_living_noise.json` low gamma picks the SAFE zigzag, because
+  its deaths come early and the goal comes late. Low gamma makes a death that comes soon weigh
+  more than a goal that comes late. The recap's gamma rows hold when the risk sits right before
+  the goal, as on `mdp_gamma.json`.
+- **Gamma about 0:** the runner still heads for the goal on `mdp_gamma.json`, by a tiny margin. It
+  only stops heading there (ties) when the goal is so far that the values round to 0, as on
+  `mdp_living_noise.json`.
+- **Noise 10:** a failed jump still lands on a cell along the jump. Over solid ground it carries the
+  runner forward, which is how the gamble at living reward -3 sometimes reaches the goal.
+
+```bash
+python demo.py mdp --config mdp_living_noise.json                          # living reward presets 2, -0.2, -1, -5
+python demo.py mdp --config mdp_living_noise.json --noises 0 0.5 2 10      # noise presets
+python demo.py mdp --config mdp_living_noise.json --noise 10 --living-rewards -1 -3
+python demo.py mdp --config mdp_gamma.json                                 # gamma presets 0.01, 0.5, 0.9, 0.99
+python demo.py mdp --config mdp_gamma.json --living-reward 0 --gammas 0.5 0.9 0.999
+python demo.py mdp --config mdp_gamma.json --living-reward 0.5 --gammas 0.9 0.99
+```

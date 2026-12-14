@@ -409,22 +409,41 @@ def run_mdp(params: dict) -> dict:
     return data
 
 
+# Parameters the page can switch between: (parameter, flag with several values, config key).
+PRESETS = [("living_reward", "living_rewards", "demo_living_rewards"),
+           ("noise", "noises", "demo_noises"),
+           ("gamma", "gammas", "demo_gammas")]
+
+
+def preset_values(params: dict):
+    """Which parameter the page switches, and its values: the first flag given among
+    --living-rewards / --noises / --gammas; else the first config list (mdp.demo_living_rewards,
+    demo_noises, demo_gammas) whose parameter is not fixed by its own flag (e.g. --noise 2);
+    else (None, None): a single run."""
+    for name, flag, _ in PRESETS:
+        if params.get(flag):
+            return name, params[flag]
+    with open(params["config"]) as f:
+        block = json.load(f).get("mdp", {})
+    for name, _, key in PRESETS:
+        if block.get(key) and params.get(name) is None:
+            return name, block[key]
+    return None, None
+
+
 def run_mdp_variants(params: dict) -> dict:
-    """The MDP demo, solved once per living reward, so the page can switch between them live.
-    Values: --living-rewards, else the config's mdp.demo_living_rewards; with neither (or with
-    --living-reward, which asks for one value), a single run as before."""
-    values = params["living_rewards"]
-    if values is None and params["living_reward"] is None:
-        with open(params["config"]) as f:
-            values = json.load(f).get("mdp", {}).get("demo_living_rewards")
+    """The MDP demo, solved once per value of one parameter (living reward, noise or gamma), so
+    the page can switch between them live (see preset_values); otherwise a single run."""
+    name, values = preset_values(params)
     if not values:
         return run_mdp(params)
-    runs = [run_mdp({**params, "living_reward": v}) for v in values]
+    runs = [run_mdp({**params, name: v}) for v in values]
     data = dict(runs[0])
-    data["variants"] = [{"name": "living reward", "value": v, "stats": run["stats"], "frames": run["frames"]}
+    label = name.replace("_", " ")
+    data["variants"] = [{"name": label, "value": v, "stats": run["stats"], "frames": run["frames"]}
                         for v, run in zip(values, runs)]
     # start on the config's own value when it is one of them
-    config_value = load_mdp(params["config"]).living_reward
+    config_value = getattr(load_mdp(params["config"]), name)
     data["variant"] = next((k for k, v in enumerate(values) if v == config_value), 0)
     for run in runs:
         print_summary(run)
@@ -505,6 +524,12 @@ def build_parser() -> argparse.ArgumentParser:
     m.add_argument("--living-rewards", type=float, nargs="+", metavar="R",
                    help="solve once per value and switch between them in the page "
                         "(default: the config's mdp.demo_living_rewards, if any)")
+    m.add_argument("--noises", type=float, nargs="+", metavar="N",
+                   help="solve once per noise value and switch between them in the page "
+                        "(default: the config's mdp.demo_noises, if any)")
+    m.add_argument("--gammas", type=float, nargs="+", metavar="G",
+                   help="solve once per gamma and switch between them in the page "
+                        "(default: the config's mdp.demo_gammas, if any)")
     m.add_argument("--death-reward", type=float, help="reward on death (default: the config's)")
     m.add_argument("--goal-reward", type=float, help="reward on reaching the goal (default: the config's)")
     m.add_argument("--noise", type=float,
