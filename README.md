@@ -36,13 +36,13 @@ Run every script from the repository root, because the modules import each other
 | Heuristic comparison (A\* with each heuristic vs UCS)                                                                        | `compare_heuristics.py`                                         | Done: `python compare_heuristics.py [--configs ...]`                              |
 | Game lens: minimax, alpha-beta, expectimax                                                                                   | `problems/game/`                                                | Done                                                                              |
 | MDP lens: model, value iteration, policy iteration, rollouts, plan vs policy                                                 | `problems/mdp/`                                                 | Done (failure rules and numbers are placeholders)                                 |
-| RL lens                                                                                                                      |                                                                 | Not started                                                                       |
+| RL lens (bonus): env with `reset` / `step`, Q-learning, exact grading against value iteration | `problems/rl/`, `demo.py rl` | Done: `python demo.py rl --config mdp_cliff.json` |
 | Demo (search, game, MDP)                                                                                                     | `demo.py`, `viewer_template.html`                               | Done: `python demo.py {search,game,mdp} ...` (see [DEMO.md](DEMO.md))             |
-| Tests: rules, search, game (alpha-beta = minimax), MDP (VI and PI agree, transition model); RL is a skipped TODO placeholder | `tests/`                                                        | Done: `python -m pytest` (see [TESTING.md](TESTING.md))                           |
+| Tests: rules, search, game (alpha-beta = minimax), MDP (VI and PI agree, transition model), RL (env, Q update, regret 0 on a deterministic map) | `tests/` | Done: `python -m pytest` (see [TESTING.md](TESTING.md)) |
 | Experiments: search tables and figures                                                                                       | `experiments/experiment_search.py`                              | Done: writes `results/`                                                           |
 | Experiments: game 2 × 2 (30 games per cell, node counts)                                                                     | `experiment_game.py`                                            | Done: `python experiment_game.py` (prints the results; not yet in `experiments/`) |
 | Experiments: MDP (model, VI vs PI convergence, policy maps, γ / living reward / noise sweep, plan vs replan vs policy)       | `experiments/experiment_mdp.py`, maps `mdp_cliff.json`, `mdp_slippery.json` | Done: writes `results/` (about 3 min)                                  |
-| Experiments: RL                                                                                                              | `experiments/experiment_rl.py`                                  | Empty file for now                                                                |
+| Experiments: RL (learning curves, learned policy vs value iteration, living-reward flip) | `experiments/experiment_rl.py` | Done: writes `results/` (about 1 min) |
 
 ---
 
@@ -71,6 +71,7 @@ there and every lens sees the change.
 | `v_edges` | `(n−1) × m` | `v_edges[r][c]` is the edge between `(r, c)` and `(r+1, c)`                                                                                              |
 | `probs`   | dict        | Rule-wide failure probabilities, only for the MDP / RL lenses (see section 4)                                                                            |
 | `mdp`     | dict        | MDP rewards and discount: `goal_reward`, `death_reward`, `living_reward`, `gamma`, optional `goal` `[r, c]` (needed when the map has several `-1` cells) |
+| `rl`      | dict        | Optional, RL lens only: training, exploration, seeds and evaluation settings (see section 5)                                                            |
 | `runners` | list        | One stats object per runner; the list length is the number of runners                                                                                    |
 | `chasers` | list        | One stats object per chaser (game lens)                                                                                                                  |
 
@@ -357,3 +358,91 @@ python experiments/experiment_mdp.py --episodes 200  # faster
 
 Every frame shows V (red heatmap and value) and π (arrows; dashed = jump, `R` = rest, `E` = end
 turn) for the states with the same stamina, chain and skip flag as the runner in that frame.
+
+---
+
+## 5. The RL lens (`problems/rl/`, bonus)
+
+The same world as the MDP lens, but the agent does not know the model. It only sees what
+`env.step()` returns.
+
+| Part | Where | What |
+|---|---|---|
+| Environment | `ParkourEnv(mdp, seed)`, `load_env(path, seed, **overrides)` | `reset() -> s`, `step(a) -> (s', r, done)`, `actions(s)`. `step` samples one outcome of the hidden MDP with its own seeded RNG. |
+| Agent | `q_learning(...)`, `train(env, rl, seed)` | Tabular Q-learning, epsilon-greedy, epsilon decays linearly over `epsilon_decay_episodes`, then stays at `epsilon_end` |
+| Grading | `problems/rl/evaluate.py` | Uses the model **after** training only: exact value of the learned greedy policy, regret vs value iteration |
+
+- **What the agent may use:** `reset`, `step`, `actions` and `gamma`, and nothing else; a test runs it
+  on a stub env with only those four. The legal actions are like a game controller's buttons: the
+  movement rules are public, while the probabilities and rewards stay hidden.
+- **Update:** `Q(s,a) += step * (r + gamma * max Q(s',.) - Q(s,a))`, where the max term is 0 when `s'`
+  is GOAL or DEAD. Hitting `max_steps` is a time limit, not a terminal state, so the last update still
+  uses `max Q(s', .)`.
+- **Step size** (`step_size`):
+  - `"constant"` uses `alpha` for every update.
+  - `"visits"` uses `1 / N(s,a)`, so Q is the average of its targets.
+  - A constant alpha keeps over-reacting to rare deaths. One death drops a risky jump's value, the
+    greedy policy stops trying the jump, and the estimate stays too low. The learning-curve figure
+    shows this.
+- **`q_init`:** the value of an action never tried. 0 is a neutral start, not "optimistic", because
+  near the goal the true values are positive. Exploration comes from epsilon.
+- **Convergence:** an epsilon floor (not GLIE) and a constant alpha do not guarantee that Q converges
+  exactly. That is why we judge the greedy **policy** exactly, not the Q values.
+- **Regret** = `V^{pi*}(s0) - V^{piQ}(s0)`:
+  - `pi*` is value iteration's policy, solved with a tight `theta_vi`.
+  - Both values come from the same exact policy evaluation, so `pi*` against itself gives exactly 0.
+  - The precision is `2*gamma/(1-gamma)*(theta_eval + theta_vi)`, and values within
+    `regret_tolerance` (checked to be at least that bound) are reported as 0.
+  - An evaluation that stops at `eval_max_iter` raises an error instead of returning a number.
+
+The `rl` config block (in `mdp_cliff.json`, `mdp_slippery.json` and `tests/configs/mdp_tiny.json`;
+all values are placeholders):
+
+| Key | Meaning |
+|---|---|
+| `episodes`, `max_steps` | training episodes; time limit per episode (training and rollouts) |
+| `step_size`, `alpha` | `"visits"` (1/N) or `"constant"` (alpha) |
+| `compare_step_sizes` | step sizes drawn in the learning-curve figure |
+| `epsilon_start`, `epsilon_end`, `epsilon_decay_episodes` | exploration schedule |
+| `q_init` | Q of an action never tried |
+| `world_seed`, `agent_seeds` | world randomness while training; exploration seeds (one run each) |
+| `eval_every`, `eval_episodes`, `eval_seed` | regret every k episodes; rollouts for success / death rates |
+| `theta_eval`, `theta_vi`, `eval_max_iter`, `regret_tolerance`, `tie_tolerance` | grading precision |
+| `smoothing_window` | moving average of the training-return curve |
+| `freq_samples`, `freq_tolerance` | tests only (in `mdp_tiny.json`) |
+
+```python
+from problems.mdp import load_mdp
+from problems.rl import load_env, load_rl_settings, train, greedy_policy, optimal_policy, regret
+
+rl = load_rl_settings("mdp_cliff.json")
+env = load_env("mdp_cliff.json", rl["world_seed"])           # overrides as load_mdp: noise=..., living_reward=...
+result = train(env, rl, seed=0)                              # result.Q, .returns, .outcomes, .env_steps
+mdp = load_mdp("mdp_cliff.json")                             # the model: grading only
+policy = greedy_policy(result, env, list(mdp.model()))
+regret(mdp, policy, optimal_policy(mdp, rl["theta_vi"], rl["eval_max_iter"]), rl)   # (V_pi*, V_learned, regret)
+```
+
+Demo and experiments:
+
+```bash
+python demo.py rl --config mdp_cliff.json                          # train, then roll out the learned policy
+python demo.py rl --config mdp_cliff.json --step-size constant     # see the constant-alpha effect
+python demo.py rl --config mdp_slippery.json --episodes 500 --agent-seed 2
+python experiments/experiment_rl.py                                # every RL table and figure, about 1 min
+```
+
+Results (fixed seeds, `experiments/experiment_rl.py`):
+
+- With `1/N`, the learned greedy policy reaches regret 0 to 0.03 on every agent seed, on both maps.
+  It takes the same 9-turn cliff route as value iteration.
+- With a constant alpha of 0.1, the cliff stays at regret 0.27 on every seed, even with longer
+  training, because the agent undervalues the diagonal jump. On slippery, a constant alpha also
+  reaches about 0.
+- Living-reward flip (cliff): Q-learning gets regret 0 for all three values. Where its route differs
+  from value iteration's, the two routes are worth the same (ties).
+- The env stores each state's actions and outcomes after the first lookup (speed only), so 40,000
+  cliff episodes take about 5 s.
+
+The demo frames show max Q (heatmap) and the greedy action (arrows) for the runner's slice of
+states. The chips show the regret against value iteration.

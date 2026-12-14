@@ -340,7 +340,7 @@ const pad2 = n => String(n).padStart(2, "0");
 
 /* header */
 let st = DATA.stats || {};
-$("sub").innerHTML = `${DATA.lens === "mdp" ? "MDP" : (DATA.lens || "search").replace(/^./, c => c.toUpperCase())} lens<br>frame viewer`;
+$("sub").innerHTML = `${["mdp", "rl"].includes(DATA.lens) ? DATA.lens.toUpperCase() : (DATA.lens || "search").replace(/^./, c => c.toUpperCase())} lens<br>frame viewer`;
 const chip = (html) => `<span class="chip">${html}</span>`;
 const drawChips = () => $("chips").innerHTML = [
   st.algo && chip(`<b>${st.algo}</b>${st.heuristic ? " · " + st.heuristic : ""}`),
@@ -350,6 +350,8 @@ const drawChips = () => $("chips").innerHTML = [
   st.living_reward !== undefined && chip(`living <b>${st.living_reward}</b>`),
   st.noise !== undefined && st.noise !== 1 && chip(`noise <b>${st.noise}</b>`),
   st.iterations !== undefined && chip(`<b>${st.iterations}</b> iterations`),
+  st.episodes !== undefined && chip(`<b>${st.episodes}</b> episodes`),
+  st.regret !== undefined && chip(`regret <b>${st.regret}</b> · V<sub>π*</sub> ${st.V_pi_star}`),
   st.V_start !== undefined && chip(`V(start) <b>${st.V_start}</b>`),
   st.outcome !== undefined && chip(`<b>${st.outcome}</b> · reward ${st.total_reward}`)
 ].filter(Boolean).join("");

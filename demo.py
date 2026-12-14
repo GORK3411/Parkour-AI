@@ -42,6 +42,8 @@ Example runs:
     python demo.py mdp --config config.json --view iterations --every 2
     python demo.py mdp --config mdp_cliff.json --living-reward -3 --noise 0.5
     python demo.py mdp --config mdp_cliff.json --living-rewards -3 -1 -0.2   # switch in the page
+    python demo.py rl --config mdp_cliff.json                  # Q-learning, then the learned policy
+    python demo.py rl --config mdp_cliff.json --step-size constant --alpha 0.1
 """
 from __future__ import annotations
 
@@ -65,6 +67,9 @@ from problems.game.game_state import GameState
 from problems.game.adversarial import minimax, alpha_beta, expectimax, Stats
 from problems.mdp import (
     DEAD, GOAL, LOSE_TURN, MDPState, load_mdp, policy_iteration, simulate_policy, value_iteration,
+)
+from problems.rl import (
+    check_settings, greedy_policy, load_env, load_rl_settings, optimal_policy, regret, train, values,
 )
 from player import PlayerState
 
@@ -375,21 +380,32 @@ def run_mdp(params: dict) -> dict:
         data["frames"] = []
         return data
 
-    def frame(pstate, label, overlay_state, V, policy, action=None):
-        f = {"players": [player_to_dict(0, "runner", 0, pstate, mdp.runner)], "label": label,
-             "overlay": mdp_overlay(mdp, V, policy, overlay_state)}
-        if action is not None:
-            f["action"] = action_to_dict("R1", action)
-        return f
-
     if params["view"] == "iterations":
-        data["frames"] = [frame(start.pstate, f"Iteration {k} | V(start) {V[start]:.3f}", start, V, policy)
+        data["frames"] = [mdp_frame(mdp, start.pstate, f"Iteration {k} | V(start) {V[start]:.3f}", start, V, policy)
                           for k, V, policy in result.snapshots]
         return data
 
-    # Rollout of pi from the start, outcomes sampled with the seed.
-    ep = simulate_policy(mdp, result.policy, params["seed"], params["max_steps"])
-    frames = [frame(start.pstate, "Start | reward 0", start, result.V, result.policy)]
+    data["frames"], ep, total = rollout_frames(mdp, result.V, result.policy, params["seed"], params["max_steps"])
+    stats.update({"seed": params["seed"], "outcome": ep.outcome, "total_reward": round(total, 3),
+                  "steps": len(ep.actions)})
+    return data
+
+
+def mdp_frame(mdp, pstate, label, overlay_state, V, policy, action=None) -> dict:
+    """One viewer frame: the runner, a label, and V / pi drawn for the runner's slice."""
+    f = {"players": [player_to_dict(0, "runner", 0, pstate, mdp.runner)], "label": label,
+         "overlay": mdp_overlay(mdp, V, policy, overlay_state)}
+    if action is not None:
+        f["action"] = action_to_dict("R1", action)
+    return f
+
+
+def rollout_frames(mdp, V: dict, policy: dict, seed: int, max_steps: int):
+    """Frames of one rollout of `policy` from the start, outcomes sampled with `seed`
+    (MDP lens: pi from VI / PI; RL lens: the learned greedy policy)."""
+    start = mdp.initial_state()
+    ep = simulate_policy(mdp, policy, seed, max_steps)
+    frames = [mdp_frame(mdp, start.pstate, "Start | reward 0", start, V, policy)]
     total = 0.0
     last = start                                    # last non-terminal state (where it is drawn)
     for s, a, r, s2 in zip(ep.states, ep.actions, ep.rewards, ep.states[1:]):
@@ -402,11 +418,8 @@ def run_mdp(params: dict) -> dict:
             shown, last = s2.pstate, s2
         event = mdp_event(mdp, s, a, s2)
         label = f"{action_label('R1', a)} | reward {r:+g} · total {total:+g}" + (f" | {event}" if event else "")
-        frames.append(frame(shown, label, last, result.V, result.policy, a))
-    data["frames"] = frames
-    stats.update({"seed": params["seed"], "outcome": ep.outcome, "total_reward": round(total, 3),
-                  "steps": len(ep.actions)})
-    return data
+        frames.append(mdp_frame(mdp, shown, label, last, V, policy, a))
+    return frames, ep, total
 
 
 def run_mdp_variants(params: dict) -> dict:
@@ -431,7 +444,45 @@ def run_mdp_variants(params: dict) -> dict:
     return data
 
 
-RUNNERS = {"search": run_search, "game": run_game, "mdp": run_mdp_variants}
+# =============================================================================
+# RL lens (bonus)
+# =============================================================================
+RL_FLAGS = ["episodes", "alpha", "step_size", "epsilon_start", "epsilon_end",
+            "epsilon_decay_episodes", "max_steps", "q_init", "world_seed"]
+
+
+def run_rl(params: dict) -> dict:
+    """Train Q-learning on the config's world (settings: the config's "rl" block, overridden by
+    flags), then show a rollout of the learned greedy policy with max Q and its arrows.
+    The model is used only AFTER training, to grade the policy (regret vs value iteration)."""
+    rl = load_rl_settings(params["config"])
+    rl.update({k: params[k] for k in RL_FLAGS if params.get(k) is not None})
+    overrides = {k: params[k] for k in ("gamma", "living_reward", "noise") if params.get(k) is not None}
+    mdp = load_mdp(params["config"], **overrides)
+    check_settings(mdp, rl)
+    env = load_env(params["config"], rl["world_seed"], **overrides)
+    result = train(env, rl, params["agent_seed"])
+
+    states = list(mdp.model())
+    policy, V = greedy_policy(result, env, states), values(result, env, states)
+    reference = optimal_policy(mdp, rl["theta_vi"], rl["eval_max_iter"])
+    v_ref, v_pi, gap = regret(mdp, policy, reference, rl)
+    tail = result.outcomes[-rl["smoothing_window"]:]
+
+    world_dict = world_to_dict(mdp.world)
+    world_dict["goals"] = [cell(mdp.goal)]
+    stats = {"algo": f"q-learning ({rl['step_size']})", "gamma": mdp.gamma,
+             "living_reward": mdp.living_reward, "noise": mdp.noise, "episodes": len(result.returns),
+             "env_steps": result.env_steps,
+             "train_success": round(tail.count("goal") / len(tail), 3),
+             "V_pi_star": round(v_ref, 3), "V_learned": round(v_pi, 3), "regret": round(gap, 4)}
+    data = {"world": world_dict, "lens": "rl", "stats": stats}
+    data["frames"], ep, total = rollout_frames(mdp, V, policy, params["seed"], rl["max_steps"])
+    stats.update({"seed": params["seed"], "outcome": ep.outcome, "total_reward": round(total, 3)})
+    return data
+
+
+RUNNERS = {"search": run_search, "game": run_game, "mdp": run_mdp_variants, "rl": run_rl}
 
 
 # =============================================================================
@@ -517,6 +568,24 @@ def build_parser() -> argparse.ArgumentParser:
     m.add_argument("--every", type=int, default=10, help="with iterations: one frame every k iterations")
     m.add_argument("--max-steps", type=int, default=50, help="with rollout: length cap")
     m.add_argument("--seed", type=int, default=0, help="RNG seed for the rollout outcomes")
+
+    r = sub.add_parser("rl", help="Q-learning (bonus): learn without the model, then roll out")
+    common(r)
+    r.add_argument("--episodes", type=int, help="training episodes (default: the config's rl block)")
+    r.add_argument("--alpha", type=float, help="constant step size, used with --step-size constant")
+    r.add_argument("--step-size", choices=["constant", "visits"],
+                   help="constant alpha, or 1/N(s,a) (default: the config's)")
+    r.add_argument("--epsilon-start", type=float, help="exploration at the first episode")
+    r.add_argument("--epsilon-end", type=float, help="exploration floor")
+    r.add_argument("--epsilon-decay-episodes", type=int, help="episodes to go from start to end")
+    r.add_argument("--max-steps", type=int, help="time limit per episode (training and rollout)")
+    r.add_argument("--q-init", type=float, help="Q of an action never tried")
+    r.add_argument("--world-seed", type=int, help="seed of the world's randomness while training")
+    r.add_argument("--agent-seed", type=int, default=0, help="seed of the agent's exploration")
+    r.add_argument("--gamma", type=float, help="discount (default: the config's mdp.gamma)")
+    r.add_argument("--living-reward", type=float, help="reward per turn (default: the config's)")
+    r.add_argument("--noise", type=float, help="failure multiplier (default: the config's)")
+    r.add_argument("--seed", type=int, default=0, help="RNG seed for the rollout outcomes")
     return p
 
 

@@ -28,8 +28,8 @@ python -m pytest -q         # short summary only
 `pytest.ini` puts the repository root on the import path and tells pytest to look in `tests/`,
 so plain `pytest` works too.
 
-Expected result: `65 passed, 13 skipped` in a few seconds. The skipped tests are the
-TODO placeholders of the lenses that are not written yet (game, MDP, RL).
+Expected result: `150 passed` in under a minute (the RL and MDP experiment smoke tests take
+about 10 seconds each).
 
 ### Run only part of the tests
 
@@ -53,8 +53,8 @@ never used by the tests.
 | `tests/test_rules.py` | `rules_test.json` (5×5) | Shared rules: config loading, cell and edge helpers, stamina costs, the full list of legal actions in hand-checked positions, mid-turn and forced `END_TURN`, walls / bars / higher cells blocking jumps, drops and `safe_drop`, occupied cells, `apply`, `end_turn`, `at_goal` |
 | `tests/test_search.py` | `search_test.json` (2×6) | Graph search and heuristics, see below |
 | `tests/test_game.py` | — | TODO placeholders (skipped): alpha-beta = minimax root value, terminal tests, tags |
-| `tests/test_mdp.py` | — | TODO placeholders (skipped): value iteration = policy iteration, transitions |
-| `tests/test_rl.py` | — | TODO placeholders (skipped): `reset` / `step`, Q-learning |
+| `tests/test_mdp.py` | `mdp_tiny.json`, `config.json`, `config_complex.json`, `mdp_cliff.json`, `mdp_slippery.json` | MDP lens: probabilities sum to 1, hand-checked transitions, value iteration = policy iteration, Bellman equation and exact solve, Monte Carlo vs V(start), noise, flag overrides, replanning, the experiment script |
+| `tests/test_rl.py` | `mdp_tiny.json`, `mdp_cliff.json`, `mdp_slippery.json` | RL lens: `reset` / `step` and their errors, sampled outcomes match the MDP's probabilities, Q update by hand, time-limit bootstrap, 1/N step size, seeds, the agent only uses `reset` / `step` / `actions` / `gamma`, exact grading (regret 0 for pi*, unconverged evaluation raises), regret 0 on the deterministic tiny map, the experiment script |
 
 ### `tests/test_search.py`
 
@@ -85,13 +85,16 @@ lists on the same map.
 ## 4. Experiments (not tests)
 
 ```bash
-python experiments/experiment_search.py   # search lens (game, MDP, RL: empty files for now)
+python experiments/experiment_search.py   # search lens
+python experiments/experiment_mdp.py      # MDP lens (about 3 min)
+python experiments/experiment_rl.py       # RL lens (about 1 min)
 ```
 
 Regenerates every table (CSV + Markdown) and figure (PNG) of the report into `results/`
 (ignored by git), from `search_small.json`, `search_medium.json` and `search_large.json` with
 fixed seeds. Two runs give identical files, except the `time_ms` and `h4_precompute_ms` columns. Takes about 25 seconds.
-The game, MDP, RL and cross-lens parts are TODO functions until those lenses exist.
+The MDP and RL scripts read their maps (`mdp_cliff.json`, `mdp_slippery.json`) and, for RL, every
+setting from the config's `rl` block. The game and cross-lens parts are TODO until those lenses exist.
 
 To compare the heuristics quickly in the terminal:
 
