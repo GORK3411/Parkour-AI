@@ -75,7 +75,7 @@ What each lens adds:
 | Search lens  | `problems/search/`                       | `search_state.py`, `search_problem.py`, `node.py`, one generic `graph_search` with the fringes in `fringes/` (stack, queue, priority), and `heuristics.py` (3 admissible + 1 inadmissible heuristic, admissibility and consistency checks).                             |
 | Game lens    | `problems/game/`                         | `game_state.py`, `game_problem.py` (turns, tags, terminal test, utility), and `adversarial.py` (minimax, alpha-beta, expectimax, expectimax with pruning, node counters).                                                                                               |
 | MDP lens     | `problems/mdp/`                          | `mdp_problem.py` (states, transitions with failures, rewards, the `noise` multiplier), `solvers.py` (value and policy iteration), `simulate.py` (rollouts; the search plan run blindly or with replanning, against the MDP policy).                                     |
-| RL lens      | `problems/rl/`                           | `env.py` (`ParkourEnv`: the MDP hidden behind `reset()` / `step()`, with its own seeded randomness), `q_learning.py` (tabular Q-learning, ε-greedy with a linear decay, constant α or 1/N(s,a) step size, greedy policy), `evaluate.py` (exact grading: regret against value iteration's policy, agreement). |
+| RL lens      | `problems/rl/`                           | `env.py` (`ParkourEnv`: the MDP hidden behind `reset()` / `step()`, with its own seeded randomness), `q_learning.py` (tabular Q-learning, ε-greedy with a linear decay, three step sizes: rescaled 1/(1+(1−γ)N(s,a)), 1/N(s,a) or constant α; greedy policy), `evaluate.py` (exact grading: regret against value iteration's policy, agreement). |
 | Demo         | `demo.py`, `viewer_template.html`        | Runs one lens and shows the run step by step in a web page.                                                                                                                                                                                                             |
 | Experiments  | `experiments/`                           | One script per lens; each regenerates the tables and figures of the report into `results/`, with fixed seeds.                                                                                                                                                           |
 | Configs      | `experiments/configs/`                   | The maps used by the demo and the experiments (one JSON file = one instance).                                                                                                                                                                                           |
@@ -178,7 +178,7 @@ learning and evaluation settings. `mdp_cliff.json` and `mdp_slippery.json` have 
 | Key                                                         | Meaning                                                                                       |
 | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | `episodes`, `max_steps`                                     | Training episodes, and the action limit of one episode                                        |
-| `step_size`, `alpha`                                        | `"constant"` (uses `alpha`) or `"visits"` (α = 1/N(s,a))                                      |
+| `step_size`, `alpha`                                        | `"rescaled"` (α = 1/(1+(1−γ)N(s,a))), `"visits"` (α = 1/N(s,a)) or `"constant"` (uses `alpha`) |
 | `compare_step_sizes`                                        | Step sizes compared in the learning-curve figure                                              |
 | `epsilon_start`, `epsilon_end`, `epsilon_decay_episodes`    | ε-greedy exploration: from start to end, linearly over that many episodes, then flat          |
 | `q_init`                                                    | Q value of an action never tried                                                              |
@@ -435,7 +435,7 @@ keeps the value of the config's `rl` block.
 | Flag                       | Choices / meaning                                       | Default                       |
 | -------------------------- | ------------------------------------------------------- | ----------------------------- |
 | `--episodes`               | training episodes                                       | config's `rl.episodes`        |
-| `--step-size`              | `constant` (uses `--alpha`) or `visits` (α = 1/N(s,a))  | config's `rl.step_size`       |
+| `--step-size`              | `rescaled` (α = 1/(1+(1−γ)N(s,a))), `visits` (α = 1/N(s,a)) or `constant` (uses `--alpha`) | config's `rl.step_size`       |
 | `--alpha`                  | constant step size                                      | config's `rl.alpha`           |
 | `--epsilon-start`          | exploration at the first episode                        | config's `rl.epsilon_start`   |
 | `--epsilon-end`            | exploration floor                                       | config's `rl.epsilon_end`     |
@@ -501,6 +501,89 @@ nothing can kill), a risky lane of stepping stones (about 7 turns, about 35 % de
 20 % death) and a safe detour (about 10 turns). With living reward `-1`, a low γ (`0.5`) takes
 the jump and a high γ (`0.99`) takes the detour.
 
+## The RL lens (`problems/rl/`, bonus)
+
+The same world as the MDP lens, but the agent does not know the model. It only sees what
+`env.step()` returns.
+
+| Part | Where | What |
+|---|---|---|
+| Environment | `ParkourEnv(mdp, seed)`, `load_env(path, seed, **overrides)` | `reset() -> s`, `step(a) -> (s', r, done)`, `actions(s)`. `step` samples one outcome of the hidden MDP with its own seeded RNG. |
+| Agent | `q_learning(...)`, `train(env, rl, seed)` | Tabular Q-learning, epsilon-greedy, epsilon decays linearly over `epsilon_decay_episodes`, then stays at `epsilon_end` |
+| Grading | `problems/rl/evaluate.py` | Uses the model **after** training only: exact value of the learned greedy policy, regret vs value iteration |
+
+- **What the agent may use:** `reset`, `step`, `actions` and `gamma`, and nothing else; a test runs it
+  on a stub env with only those four. The legal actions are like a game controller's buttons: the
+  movement rules are public, while the probabilities and rewards stay hidden.
+- **Update:** `Q(s,a) += step * (r + gamma * max Q(s',.) - Q(s,a))`, where the max term is 0 when `s'`
+  is GOAL or DEAD. Hitting `max_steps` is a time limit, not a terminal state, so the last update still
+  uses `max Q(s', .)`.
+- **Step size** (`step_size`):
+  - `"constant"` uses `alpha` for every update.
+  - `"visits"` uses `1 / N(s,a)`, so Q is the average of its targets.
+  - `"rescaled"` (the configs' choice) uses `1 / (1 + (1 - gamma) * N(s,a))`.
+  - A constant alpha keeps over-reacting to rare deaths. One death drops a risky jump's value, the
+    greedy policy stops trying the jump, and the estimate stays too low.
+  - `1/N` has the opposite problem: it never forgets. The first targets were computed while every Q
+    was still wrong, and `1/N` keeps averaging them in forever. Its error shrinks only like
+    `N^-(1 - gamma)`, which is `N^-0.1` at gamma 0.9. On the cliff with noise 0.5 and living reward
+    -0.2, it stays at regret 0.07 even after 160,000 episodes.
+  - `"rescaled"` divides `N` by the horizon `1 / (1 - gamma)`, so the early targets fade out about
+    10 times sooner, while the step still shrinks to 0 (Robbins-Monro). It comes from gamma, so it
+    adds no number to tune.
+  - The learning-curve figure compares all three.
+- **`q_init`:** the value of an action never tried. 0 is a neutral start, not "optimistic", because
+  near the goal the true values are positive. Exploration comes from epsilon.
+- **Convergence:** an epsilon floor (not GLIE) and a constant alpha do not guarantee that Q converges
+  exactly. That is why we judge the greedy **policy** exactly, not the Q values.
+- **Regret** = `V^{pi*}(s0) - V^{piQ}(s0)`:
+  - `pi*` is value iteration's policy, solved with a tight `theta_vi`.
+  - Both values come from the same exact policy evaluation, so `pi*` against itself gives exactly 0.
+  - The precision is `2*gamma/(1-gamma)*(theta_eval + theta_vi)`, and values within
+    `regret_tolerance` (checked to be at least that bound) are reported as 0.
+  - An evaluation that stops at `eval_max_iter` raises an error instead of returning a number.
+
+The settings come from the config's `rl` block (see [Creating a configuration](#5-rl-only-rl)).
+
+```python
+from problems.mdp import load_mdp
+from problems.rl import load_env, load_rl_settings, train, greedy_policy, optimal_policy, regret
+
+rl = load_rl_settings("experiments/configs/mdp_cliff.json")
+env = load_env("experiments/configs/mdp_cliff.json", rl["world_seed"])           # overrides as load_mdp: noise=..., living_reward=...
+result = train(env, rl, seed=0)                              # result.Q, .returns, .outcomes, .env_steps
+mdp = load_mdp("experiments/configs/mdp_cliff.json")                             # the model: grading only
+policy = greedy_policy(result, env, list(mdp.model()))
+regret(mdp, policy, optimal_policy(mdp, rl["theta_vi"], rl["eval_max_iter"]), rl)   # (V_pi*, V_learned, regret)
+```
+
+Demo and experiments:
+
+```bash
+python demo.py rl --config experiments/configs/mdp_cliff.json                          # train, then roll out the learned policy
+python demo.py rl --config experiments/configs/mdp_cliff.json --step-size constant     # see the constant-alpha effect
+python demo.py rl --config experiments/configs/mdp_slippery.json --episodes 500 --agent-seed 2
+python experiments/experiment_rl.py                                # every RL table and figure, about 4 min
+```
+
+Results (fixed seeds, `experiments/experiment_rl.py`):
+
+- With `"rescaled"`, the learned greedy policy reaches regret 0 on every cliff seed and 0 to 0.005
+  on slippery. It takes the same 9-turn cliff route as value iteration. The agent's own estimate
+  of the start (-3.28 to -3.32) is also close to the true -3.30.
+- With `1/N`, one cliff seed of three stays at regret 0.16, from the stale early targets.
+- With a constant alpha of 0.1, the cliff stays at regret 0.26 to 0.27 on every seed, because the
+  agent undervalues the diagonal jump. On slippery, all three step sizes reach about 0.
+- Exploration needs time on the cliff. With epsilon decaying over 60,000 episodes instead of
+  100,000, two seeds of five stayed at regret 0.07 with noise 0.5 and living reward -0.2.
+- Living-reward flip (cliff): Q-learning gets regret 0 for all three values. Where its route differs
+  from value iteration's, the two routes are worth the same (ties).
+- The env stores each state's actions and outcomes after the first lookup (speed only). The
+  120,000 cliff episodes take about 15 s per run.
+
+The demo frames show max Q (heatmap) and the greedy action (arrows) for the runner's slice of
+states. The chips show the regret against value iteration.
+
 ---
 
 ## Running the experiments
@@ -512,8 +595,8 @@ so two runs give identical files, except the timing columns.
 ```bash
 python experiments/experiment_search.py    # search lens (~25 s)
 python experiments/experiment_game.py      # game lens
-python experiments/experiment_mdp.py       # MDP lens
-python experiments/experiment_rl.py        # RL lens (trains for tens of thousands of episodes per run)
+python experiments/experiment_mdp.py       # MDP lens (about 3 min)
+python experiments/experiment_rl.py        # RL lens (about 4 min)
 ```
 
 Every script takes `--out DIR` to write somewhere else.
@@ -545,7 +628,7 @@ python -m pytest -x                       # stop at the first failure
 | `tests/test_search.py` | UCS and A\* find the optimal cost (checked against an exhaustive solver); every strategy reaches the goal; heuristic values by hand; admissibility and consistency checks; the inadmissible counterexample                                                        |
 | `tests/test_game.py`   | Alpha-beta returns the same root value as minimax; expectimax with pruning matches expectimax; terminal tests and scores (finish, caught, rounds out); tagging                                                                                                    |
 | `tests/test_mdp.py`    | Transition model (probabilities sum to 1, hand-computed outcomes, failures, rewards, noise); value iteration and policy iteration agree; replanning; the policy expected for each living reward, noise and γ preset; the demo presets; the experiment script runs |
-| `tests/test_rl.py`     | `reset()` / `step()` (start state, misuse refused, outcomes sampled with the MDP's probabilities); the ε schedule; a Q update by hand; reproducibility with a seed; the agent uses only `reset`, `step`, the legal actions and γ; π\* has zero regret; settings checks; Q-learning matches value iteration on a tiny map; the 1/N step size averages; the experiment script runs |
+| `tests/test_rl.py`     | `reset()` / `step()` (start state, misuse refused, outcomes sampled with the MDP's probabilities); the ε schedule; a Q update by hand; reproducibility with a seed; the agent uses only `reset`, `step`, the legal actions and γ; π\* has zero regret; settings checks; Q-learning matches value iteration on a tiny map; the 1/N step size averages; the rescaled step size; the experiment script runs |
 
 If you get `ModuleNotFoundError: No module named 'rules'`, you are not in the repository root.
 If it says `numpy` or `pytest`, the active Python is missing a library: activate the right

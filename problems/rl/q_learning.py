@@ -12,6 +12,10 @@ with the max term = 0 when s' is terminal (GOAL or DEAD).
   step meets the Robbins-Monro conditions). A constant alpha keeps over-reacting to rare bad
   outcomes: one death drops a risky action's value, the greedy policy then stops trying it, and
   the estimate stays too low (see the RL experiment).
+  "rescaled" uses 1 / (1 + (1 - gamma) * N(s, a)) (also Robbins-Monro). With 1/N the early
+  targets, computed while every Q was still wrong, are averaged in forever: the error shrinks only
+  like N^-(1 - gamma), N^-0.1 for gamma 0.9. Dividing N by 1/(1 - gamma), the horizon, forgets
+  them faster; the step comes from gamma, so there is no extra number to tune.
 - Q of a pair never tried is q_init (config). It is a neutral start, not "optimistic": near the
   goal the true values are positive, so 0 is below them there. Exploration comes from epsilon.
 - Epsilon decays linearly from epsilon_start to epsilon_end over epsilon_decay_episodes episodes,
@@ -71,7 +75,7 @@ def epsilon_at(episode: int, epsilon_start: float, epsilon_end: float, decay_epi
     return epsilon_start + (epsilon_end - epsilon_start) * t
 
 
-STEP_SIZES = ("constant", "visits")
+STEP_SIZES = ("constant", "visits", "rescaled")
 
 
 def q_learning(env, episodes: int, alpha: float, epsilon_start: float, epsilon_end: float,
@@ -101,7 +105,12 @@ def q_learning(env, episodes: int, alpha: float, epsilon_start: float, epsilon_e
             else:                          # includes the last step of a time-limited episode
                 target = r + gamma * max(q_of(Q, q_init, s2, b) for b in env.actions(s2))
             N[(s, a)] = N.get((s, a), 0) + 1
-            step = alpha if step_size == "constant" else 1 / N[(s, a)]
+            if step_size == "constant":
+                step = alpha
+            elif step_size == "visits":
+                step = 1 / N[(s, a)]
+            else:                                           # "rescaled"
+                step = 1 / (1 + (1 - gamma) * N[(s, a)])
             old = q_of(Q, q_init, s, a)
             Q[(s, a)] = old + step * (target - old)
             total += r

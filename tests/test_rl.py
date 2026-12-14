@@ -16,8 +16,9 @@ from problems.rl import (
 
 ROOT = Path(__file__).parent.parent
 TINY = str(Path(__file__).parent / "configs" / "mdp_tiny.json")
-CLIFF = str(ROOT / "mdp_cliff.json")
-SLIPPERY = str(ROOT / "mdp_slippery.json")
+EXP_CONFIGS = ROOT / "experiments" / "configs"
+CLIFF = str(EXP_CONFIGS / "mdp_cliff.json")
+SLIPPERY = str(EXP_CONFIGS / "mdp_slippery.json")
 RL = load_rl_settings(TINY)          # every number the tests use comes from here
 
 
@@ -225,3 +226,13 @@ def test_experiment_script_runs(tmp_path):
         assert (tmp_path / f"{name}.png").exists()
     curve = pd.read_csv(tmp_path / "rl_learning_curve.csv")
     assert curve.groupby(["map", "step_size", "agent_seed"]).size().min() >= 2
+
+
+def test_rescaled_step_size():
+    """step_size "rescaled": step = 1 / (1 + (1 - gamma) N). ScriptedEnv(True) has gamma 0.5 and
+    target 10 at s1: Q = 0 + 1/1.5 * 10 after one update, then + 1/2 * (10 - Q) after the second."""
+    res = q_learning(ScriptedEnv(True), 1, 0.5, 0.0, 0.0, 1, 10, 0.0, 0, step_size="rescaled")
+    assert res.Q[("s1", "a")] == pytest.approx(10 / 1.5)
+    res = q_learning(ScriptedEnv(True), 2, 0.5, 0.0, 0.0, 1, 10, 0.0, 0, step_size="rescaled")
+    first = 10 / 1.5
+    assert res.Q[("s1", "a")] == pytest.approx(first + (10 - first) / 2)

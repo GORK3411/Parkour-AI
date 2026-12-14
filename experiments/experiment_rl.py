@@ -27,6 +27,7 @@ import pathlib
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+CONFIGS = ROOT / "experiments" / "configs"      # map names in --configs are looked up here
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "experiments"))
 
@@ -52,7 +53,9 @@ COLOR_VI = "#191919"
 COLOR_DEAD = "#d23c3c"
 COLOR_MUTED = "#666666"
 COLOR_GRID = "#e5e5e5"
-STEP_COLORS = {"visits": COLOR_RL, "constant": COLOR_CONSTANT}
+COLOR_VISITS = "#8a8a8a"
+STEP_COLORS = {"rescaled": COLOR_RL, "visits": COLOR_VISITS, "constant": COLOR_CONSTANT}
+STEP_LABELS = {"rescaled": "alpha = 1/(1+(1-gamma)N)", "visits": "alpha = 1/N(s,a)"}
 
 
 def save_table(df: pd.DataFrame, out: pathlib.Path, name: str) -> None:
@@ -121,7 +124,7 @@ def learning_curves(configs: list, settings: dict, episodes_of: dict, out: pathl
             x = [e for e, _ in curves[0]]
             g = np.array([[v for _, v in c] for c in curves])
             color = STEP_COLORS.get(step_size, COLOR_MUTED)
-            label = "alpha = 1/N(s,a)" if step_size == "visits" else f"constant alpha = {rl['alpha']}"
+            label = STEP_LABELS.get(step_size, f"constant alpha = {rl['alpha']}")
             axes[0][j].plot(x, g.mean(axis=0), color=color, label=label)
             axes[0][j].fill_between(x, g.min(axis=0), g.max(axis=0), color=color, alpha=0.15)
             w = rl["smoothing_window"]
@@ -253,12 +256,12 @@ def living_reward_flip(config: str, rl: dict, episodes: int, out: pathlib.Path) 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Regenerate every table and figure of the RL lens.")
     parser.add_argument("--out", default=DEFAULT_OUT, help=f"output folder (default: {DEFAULT_OUT})")
-    parser.add_argument("--configs", nargs="+", default=DEFAULT_CONFIGS, help="maps with an \"rl\" block")
+    parser.add_argument("--configs", nargs="+", default=DEFAULT_CONFIGS, help="maps with an \"rl\" block, in experiments/configs/ or absolute paths")
     parser.add_argument("--episodes", type=int, help="override every config's episodes (quick checks)")
     args = parser.parse_args(argv)
     out = pathlib.Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    configs = [str(ROOT / c) if not pathlib.Path(c).is_absolute() else c for c in args.configs]
+    configs = [c if pathlib.Path(c).is_absolute() else str(CONFIGS / c) for c in args.configs]
     settings = {c: load_rl_settings(c) for c in configs}
     episodes_of = {c: args.episodes or settings[c]["episodes"] for c in configs}
 
