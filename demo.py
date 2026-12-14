@@ -60,7 +60,7 @@ from problems.search.search_problem import SearchProblem, checkpoints_from_grid,
 from problems.search.search_state import SearchState
 from problems.game.game_problem import GameProblem
 from problems.game.game_state import GameState
-from problems.game.adversarial import minimax, alpha_beta, expectimax, Stats
+from problems.game.adversarial import minimax, alpha_beta, expectimax, expectimax_alpha_beta, Stats
 from problems.mdp import (
     DEAD, GOAL, LOSE_TURN, MDPState, load_mdp, policy_iteration, simulate_policy, value_iteration,
 )
@@ -263,6 +263,9 @@ def run_game(params: dict) -> dict:
                 val, action = minimax(problem, state, params["depth"], stats_obj)
             elif params["algo"] == "alphabeta":
                 val, action = alpha_beta(problem, state, params["depth"], float('-inf'), float('inf'), stats_obj)
+            elif params["algo"] == "expectimax-ab":
+                val, action = expectimax_alpha_beta(
+                    problem, state, params["depth"], float("-inf"), float("inf"), stats_obj)
             else: # expectimax
                 val, action = expectimax(problem, state, params["depth"], stats_obj)
         else:
@@ -301,7 +304,9 @@ def run_game(params: dict) -> dict:
         "eval": params["eval"],
         "nodes": total_nodes,
         "rounds_left": state.rounds_left,
-        "result": "Runners win" if problem.utility(state) > 0 else "Chasers win"
+        "result": ("Runners win" if problem.utility(state) > 0
+                   else "Draw" if problem.utility(state) == 0
+                   else "Chasers win")
     }
 
     return {
@@ -459,7 +464,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     g = sub.add_parser("game", help="runners vs chasers")
     common(g)
-    g.add_argument("--algo", choices=["minimax", "alphabeta", "expectimax"], default="alphabeta",
+    g.add_argument("--algo", choices=["minimax", "alphabeta", "expectimax", "expectimax-ab"], default="alphabeta",
                    help="algorithm used for every move")
     g.add_argument("--opponent-type", choices=["optimal", "random"], default="optimal",
                    help="how the chasers behave: optimal (use search) or random (equal chance for any legal action)")
@@ -467,7 +472,6 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--eval", choices=EVALS, default="distance",
                    help="evaluation function for states cut off at the depth limit")
     g.add_argument("--max-rounds", type=int, help="overrides the config's max_rounds")
-    g.add_argument("--seed", type=int, default=0, help="RNG seed for sampling outcomes")
 
     m = sub.add_parser("mdp", help="value or policy iteration")
     common(m)

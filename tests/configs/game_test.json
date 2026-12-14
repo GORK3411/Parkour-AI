@@ -1,0 +1,43 @@
+{
+  "_comment": "Tiny 3x3 game map, worked out by hand. 1 runner vs 1 chaser, flat ground (all heights 1, no walls/bars). One goal at (0,0). The runner starts at (0,1), one WALK from the goal, and moves first, so it ends its first turn standing on the goal and wins: utility +1000. The chaser starts at (2,2), Chebyshev distance 4 away, far too far to interfere. grid: 0 pit | -1 goal | 0<p<1 slippery | >=1 ground. h_edges[r][c]: edge (r,c)-(r,c+1). v_edges[r][c]: edge (r,c)-(r+1,c).",
+
+  "grid": [
+    [-1, 1, 1],
+    [ 1, 1, 1],
+    [ 1, 1, 1]
+  ],
+
+  "heights": [
+    [1, 1, 1],
+    [1, 1, 1],
+    [1, 1, 1]
+  ],
+
+  "h_edges": [
+    [0, 0],
+    [0, 0],
+    [0, 0]
+  ],
+
+  "v_edges": [
+    [0, 0, 0],
+    [0, 0, 0]
+  ],
+
+  "probs": {},
+
+  "mdp": {
+    "goal_reward": 10,
+    "death_reward": -10,
+    "living_reward": -1,
+    "gamma": 0.9
+  },
+
+  "runners": [
+    {"start": [0, 1], "stamina": 5, "climb": 2, "max_stamina": 5, "jump_length": 2, "safe_drop": 2}
+  ],
+
+  "chasers": [
+    {"start": [2, 2], "stamina": 5, "climb": 2, "max_stamina": 5, "jump_length": 2, "safe_drop": 2}
+  ]
+}
