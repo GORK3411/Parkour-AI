@@ -30,6 +30,15 @@
     "chain_penalty": 0.1
   },
   "mdp": {"goal_reward": 10, "death_reward": -10, "living_reward": -1, "gamma": 0.9},
+  "rl": {
+    "_comment": "RL test settings. PLACEHOLDERS. The deterministic regret test loads this map with noise 0.",
+    "episodes": 1000, "alpha": 0.5, "step_size": "constant", "epsilon_start": 1.0, "epsilon_end": 0.1, "epsilon_decay_episodes": 500,
+    "max_steps": 100, "q_init": 0.0, "world_seed": 0, "agent_seeds": [0, 1],
+    "eval_every": 100, "eval_episodes": 100, "eval_seed": 1000000,
+    "theta_eval": 1e-8, "theta_vi": 1e-10, "eval_max_iter": 100000, "tie_tolerance": 1e-6,
+    "regret_tolerance": 1e-6, "smoothing_window": 50,
+    "freq_samples": 20000, "freq_tolerance": 0.015
+  },
   "runners": [
     {"start": [0, 0], "stamina": 4, "climb": 1, "max_stamina": 4, "jump_length": 2, "safe_drop": 2}
   ]
