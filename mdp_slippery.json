@@ -1,0 +1,59 @@
+{
+  "_comment": "MDP experiment map (experiments/experiment_mdp.py). 5x7, one runner from (2,0) to the goal (2,6) along a corridor of slippery cells (p = 0.6: a move onto one slips 40% of the time and the runner loses its next turn). Pit rows above and below, open rows at the top and bottom. Failures here never kill: they only knock the runner off its plan (a short jump lands on the cell in between, a slip costs a turn), which is what the plan-vs-policy experiment needs. All heights 1. ALL NUMBERS ARE PLACEHOLDERS (see CLAUDE.md 'Still to decide').",
+
+  "grid": [
+    [1,   1,   1,   1,   1,   1,  1],
+    [1,   0,   0,   0,   0,   0,  1],
+    [1, 0.6, 0.6, 0.6, 0.6, 0.6, -1],
+    [1,   0,   0,   0,   0,   0,  1],
+    [1,   1,   1,   1,   1,   1,  1]
+  ],
+
+  "heights": [
+    [1, 1, 1, 1, 1, 1, 1],
+    [1, 1, 1, 1, 1, 1, 1],
+    [1, 1, 1, 1, 1, 1, 1],
+    [1, 1, 1, 1, 1, 1, 1],
+    [1, 1, 1, 1, 1, 1, 1]
+  ],
+
+  "h_edges": [
+    [0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0]
+  ],
+
+  "v_edges": [
+    [0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0]
+  ],
+
+  "probs": {
+    "_comment": "PLACEHOLDERS, same values as config.json.",
+    "jump_fail_base": 0.1,
+    "jump_fail_per_cell": 0.05,
+    "high_wall_fail": 0.05,
+    "high_wall_fail_low_stamina": 0.2,
+    "low_stamina_threshold": 2,
+    "low_wall_fail": 0.05,
+    "bars_fail": 0.1,
+    "chain_penalty": 0.1
+  },
+
+  "mdp": {
+    "_comment": "PLACEHOLDERS, same as mdp_cliff.json.",
+    "goal_reward": 10,
+    "death_reward": -20,
+    "living_reward": -1,
+    "gamma": 0.9,
+    "noise": 1
+  },
+
+  "runners": [
+    {"start": [2, 0], "stamina": 5, "climb": 2, "max_stamina": 5, "jump_length": 2, "safe_drop": 2}
+  ]
+}

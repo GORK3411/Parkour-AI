@@ -40,6 +40,8 @@ Example runs:
     python demo.py search --config config.json --no-open --out run.html
     python demo.py mdp --config config.json --algo pi --gamma 0.95 --seed 1
     python demo.py mdp --config config.json --view iterations --every 2
+    python demo.py mdp --config mdp_cliff.json --living-reward -3 --noise 0.5
+    python demo.py mdp --config mdp_cliff.json --living-rewards -3 -1 -0.2   # switch in the page
 """
 from __future__ import annotations
 
@@ -351,8 +353,7 @@ def mdp_event(mdp, s, a, s2) -> str:
         return "fell · DEAD"
     if s2 == GOAL:
         return "GOAL"
-    expected = mdp._settle(rules.apply(s.pstate, a, mdp.runner, mdp.world))
-    if s2 == expected:
+    if s2 == mdp.intended(s, a):
         return ""
     return "slipped · loses next turn" if s2.skip else "failed"
 
@@ -360,7 +361,10 @@ def mdp_event(mdp, s, a, s2) -> str:
 def run_mdp(params: dict) -> dict:
     """Solve the MDP with value or policy iteration, then show a rollout of pi (--view rollout)
     or one frame every k iterations (--view iterations)."""
-    mdp = load_mdp(params["config"], params["gamma"])     # --gamma None -> the config's gamma
+    # A flag left out (None) keeps the config's value.
+    mdp = load_mdp(params["config"], gamma=params["gamma"], living_reward=params["living_reward"],
+                   death_reward=params["death_reward"], goal_reward=params["goal_reward"],
+                   noise=params["noise"])
     keep = params["every"] if params["algo"] == "vi" else 1   # PI: every improvement step
     keep = keep if params["view"] == "iterations" else 0
     result = SOLVERS[params["algo"]](mdp, params["theta"], params["max_iter"], keep)
@@ -368,7 +372,8 @@ def run_mdp(params: dict) -> dict:
     start = mdp.initial_state()
     world_dict = world_to_dict(mdp.world)
     world_dict["goals"] = [cell(mdp.goal)]
-    stats = {"algo": params["algo"], "gamma": mdp.gamma, "iterations": result.iterations,
+    stats = {"algo": params["algo"], "gamma": mdp.gamma, "living_reward": mdp.living_reward,
+             "noise": mdp.noise, "iterations": result.iterations,
              "states": len(result.V), "V_start": round(float(result.V[start]), 3)}
     data = {"world": world_dict, "lens": "mdp", "stats": stats}
     if mdp.is_terminal(start):
@@ -409,7 +414,48 @@ def run_mdp(params: dict) -> dict:
     return data
 
 
-RUNNERS = {"search": run_search, "game": run_game, "mdp": run_mdp}
+# Parameters the page can switch between: (parameter, flag with several values, config key).
+PRESETS = [("living_reward", "living_rewards", "demo_living_rewards"),
+           ("noise", "noises", "demo_noises"),
+           ("gamma", "gammas", "demo_gammas")]
+
+
+def preset_values(params: dict):
+    """Which parameter the page switches, and its values: the first flag given among
+    --living-rewards / --noises / --gammas; else the first config list (mdp.demo_living_rewards,
+    demo_noises, demo_gammas) whose parameter is not fixed by its own flag (e.g. --noise 2);
+    else (None, None): a single run."""
+    for name, flag, _ in PRESETS:
+        if params.get(flag):
+            return name, params[flag]
+    with open(params["config"]) as f:
+        block = json.load(f).get("mdp", {})
+    for name, _, key in PRESETS:
+        if block.get(key) and params.get(name) is None:
+            return name, block[key]
+    return None, None
+
+
+def run_mdp_variants(params: dict) -> dict:
+    """The MDP demo, solved once per value of one parameter (living reward, noise or gamma), so
+    the page can switch between them live (see preset_values); otherwise a single run."""
+    name, values = preset_values(params)
+    if not values:
+        return run_mdp(params)
+    runs = [run_mdp({**params, name: v}) for v in values]
+    data = dict(runs[0])
+    label = name.replace("_", " ")
+    data["variants"] = [{"name": label, "value": v, "stats": run["stats"], "frames": run["frames"]}
+                        for v, run in zip(values, runs)]
+    # start on the config's own value when it is one of them
+    config_value = getattr(load_mdp(params["config"]), name)
+    data["variant"] = next((k for k, v in enumerate(values) if v == config_value), 0)
+    for run in runs:
+        print_summary(run)
+    return data
+
+
+RUNNERS = {"search": run_search, "game": run_game, "mdp": run_mdp_variants}
 
 
 # =============================================================================
@@ -477,6 +523,22 @@ def build_parser() -> argparse.ArgumentParser:
     common(m)
     m.add_argument("--algo", choices=["vi", "pi"], default="vi", help="value or policy iteration")
     m.add_argument("--gamma", type=float, help="discount factor (default: the config's mdp.gamma)")
+    m.add_argument("--living-reward", type=float,
+                   help="reward for every turn that ends (default: the config's mdp.living_reward)")
+    m.add_argument("--living-rewards", type=float, nargs="+", metavar="R",
+                   help="solve once per value and switch between them in the page "
+                        "(default: the config's mdp.demo_living_rewards, if any)")
+    m.add_argument("--noises", type=float, nargs="+", metavar="N",
+                   help="solve once per noise value and switch between them in the page "
+                        "(default: the config's mdp.demo_noises, if any)")
+    m.add_argument("--gammas", type=float, nargs="+", metavar="G",
+                   help="solve once per gamma and switch between them in the page "
+                        "(default: the config's mdp.demo_gammas, if any)")
+    m.add_argument("--death-reward", type=float, help="reward on death (default: the config's)")
+    m.add_argument("--goal-reward", type=float, help="reward on reaching the goal (default: the config's)")
+    m.add_argument("--noise", type=float,
+                   help="multiplies every failure / slip probability: 0 = deterministic, "
+                        "2 = twice as risky (default: the config's mdp.noise, or 1)")
     m.add_argument("--theta", type=float, default=1e-6, help="convergence threshold")
     m.add_argument("--max-iter", type=int, default=1000, help="safety cap on iterations")
     m.add_argument("--view", choices=["rollout", "iterations"], default="rollout",
@@ -490,7 +552,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     data = RUNNERS[args.lens](vars(args))       # vars(args): the flags as a plain dict
-    print_summary(data)
+    if "variants" not in data:                  # (the variants print one line each)
+        print_summary(data)
     write_and_open(data, args.out, not args.no_open)
 
 

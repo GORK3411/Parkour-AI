@@ -1,0 +1,56 @@
+{
+  "_comment": "MDP demo map for the GAMMA rows of the parameter recap. 4x10, one runner from (3,0) to the goal (3,9). Pillars (height 4: too high to climb, higher than every takeoff) are walls. SHORT WAY: walk along row 3, then one 4-cell jump over 3 pits that lands ON the goal, about 5 turns; it fails 20% (0.1 + 0.05 x 2) and a failure lands in a pit. SAFE WAY: up the left column, along row 0 and down the right column, about 10 turns, nothing can kill. The jump is the LAST move on purpose: dying and arriving happen on the same turn, so gamma discounts both the same, and only the extra turns of the safe way are weighed against the risk. ALL NUMBERS ARE PLACEHOLDERS.",
+
+  "grid": [
+    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+    [1, 1, 1, 1, 1, 1, 0, 0, 0, -1]
+  ],
+
+  "heights": [
+    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+    [1, 4, 4, 4, 4, 4, 4, 4, 4, 1],
+    [1, 4, 4, 4, 4, 4, 4, 4, 4, 1],
+    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+  ],
+
+  "h_edges": [
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0]
+  ],
+
+  "v_edges": [
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  ],
+
+  "probs": {
+    "_comment": "PLACEHOLDERS, same values as config.json.",
+    "jump_fail_base": 0.1,
+    "jump_fail_per_cell": 0.05,
+    "high_wall_fail": 0.05,
+    "high_wall_fail_low_stamina": 0.2,
+    "low_stamina_threshold": 2,
+    "low_wall_fail": 0.05,
+    "bars_fail": 0.1,
+    "chain_penalty": 0.1
+  },
+
+  "mdp": {
+    "_comment": "PLACEHOLDERS. Normal values: living_reward -1, gamma 0.9, noise 1. demo_gammas: the presets demo.py solves so the page can switch between them (see README, MDP demo maps).",
+    "goal_reward": 10,
+    "death_reward": -20,
+    "living_reward": -1,
+    "gamma": 0.9,
+    "noise": 1,
+    "demo_gammas": [0.01, 0.5, 0.9, 0.99]
+  },
+
+  "runners": [
+    {"start": [3, 0], "stamina": 8, "climb": 2, "max_stamina": 8, "jump_length": 4, "safe_drop": 2}
+  ]
+}

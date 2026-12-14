@@ -14,7 +14,8 @@ import rules
 from player import PlayerState
 from problems.mdp import (
     DEAD, GOAL, LOSE_TURN, MDP, MDPState, evaluate_policy, load_mdp,
-    policy_iteration, simulate_plan, simulate_policy, search_plan, value_iteration,
+    compare_plan_and_policy, policy_iteration, simulate_plan, simulate_policy,
+    simulate_replanning, search_plan, value_iteration,
 )
 from problems.mdp.simulate import sample
 from problems.mdp.solvers import q_value
@@ -267,3 +268,189 @@ def test_search_plan_reaches_goal_in_a_deterministic_world():
     ep = simulate_plan(mdp, plan, seed=0, max_steps=100)
     assert ep.outcome == "goal"
     assert ep.turns == sum(a.ends_turn for a in plan)   # the search path cost
+
+
+# =============================================================================
+# Noise, flag overrides, replanning, the experiment maps
+# =============================================================================
+CLIFF = str(ROOT / "mdp_cliff.json")
+SLIPPERY = str(ROOT / "mdp_slippery.json")
+
+
+@pytest.mark.parametrize("path", [TINY, CLIFF, SLIPPERY])
+def test_noise_zero_is_the_deterministic_world(path):
+    """noise 0: every action has exactly one outcome, the one rules.apply gives."""
+    mdp = load_mdp(path, noise=0)
+    for s, choices in mdp.model().items():
+        for a, outcomes in choices:
+            assert len(outcomes) == 1 and outcomes[0][0] == pytest.approx(1.0)
+            assert outcomes[0][1] == mdp.intended(s, a)
+
+
+def test_noise_scales_failure_probabilities():
+    """The first deadly jump of the cliff map fails with 0.1 x noise."""
+    for noise, fail in [(0.5, 0.05), (1, 0.1), (2, 0.2)]:
+        mdp = load_mdp(CLIFF, noise=noise)
+        s = MDPState((3, 1), 5)
+        a = next(a for a in mdp.actions(s) if a.dest == (3, 3))
+        assert dict((s2, p) for p, s2 in mdp.transitions(s, a))[DEAD] == pytest.approx(fail)
+
+
+def test_load_mdp_overrides_only_the_given_values():
+    base = load_mdp(CLIFF)
+    mdp = load_mdp(CLIFF, gamma=0.5, living_reward=-3, noise=2)
+    assert (mdp.gamma, mdp.living_reward, mdp.noise) == (0.5, -3, 2)
+    assert (mdp.goal_reward, mdp.death_reward) == (base.goal_reward, base.death_reward)
+
+
+def test_replanning_recovers_where_the_blind_plan_gets_stuck():
+    """Slippery map: failures never kill, so replanning always reaches the goal,
+    while the blind plan sometimes breaks (stuck)."""
+    mdp = load_mdp(SLIPPERY)
+    policy = value_iteration(mdp, THETA, 10_000).policy
+    r = compare_plan_and_policy(mdp, search_plan(mdp), policy, 200, 0, 200)
+    assert r["replan"]["goal"] == 1.0 and r["policy"]["goal"] == 1.0
+    assert r["plan"]["stuck"] > 0 and r["replan"]["mean_replans"] > 0
+
+
+def test_replanning_equals_the_plan_when_nothing_fails():
+    mdp = load_mdp(CLIFF, noise=0)
+    plan, replan = simulate_plan(mdp, search_plan(mdp), 0, 200), simulate_replanning(mdp, 0, 200)
+    assert plan.actions == replan.actions and replan.replans == 0 and replan.outcome == GOAL.lower()
+
+
+def test_cliff_policy_changes_with_living_reward():
+    """The sweep's key behaviour: a costly turn makes the policy take the short, deadly row."""
+    def first_move(**kw):
+        mdp = load_mdp(CLIFF, **kw)
+        return value_iteration(mdp, THETA, 10_000).policy[mdp.initial_state()].dest
+    assert first_move() == (1, 0)                    # normal: up, toward the safe top row
+    assert first_move(living_reward=-3) == (3, 1)    # costly turns: along the bottom row
+
+
+def test_experiment_script_runs(tmp_path):
+    """Smoke test with very few episodes: every table and figure is written."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("experiment_mdp", ROOT / "experiments" / "experiment_mdp.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.main(["--out", str(tmp_path), "--episodes", "3"])
+    for name in ["mdp_model", "mdp_transition_example", "mdp_solvers", "mdp_sweep",
+                 "mdp_sweep_curves", "mdp_plan_vs_policy"]:
+        assert (tmp_path / f"{name}.csv").exists() and (tmp_path / f"{name}.md").exists()
+    for name in ["mdp_convergence", "mdp_policy_cliff", "mdp_policy_slippery",
+                 "mdp_sweep_routes", "mdp_sweep_curves", "mdp_plan_vs_policy"]:
+        assert (tmp_path / f"{name}.png").exists()
+
+
+def test_demo_precomputes_one_run_per_living_reward():
+    """demo.py --living-rewards: one run per value, starting on the config's own value."""
+    import demo
+    params = vars(demo.build_parser().parse_args(
+        ["mdp", "--config", CLIFF, "--living-rewards", "-3", "-1", "-0.2"]))
+    data = demo.run_mdp_variants(params)
+    assert [v["value"] for v in data["variants"]] == [-3, -1, -0.2]
+    assert [v["stats"]["living_reward"] for v in data["variants"]] == [-3, -1, -0.2]
+    assert data["variant"] == 1                       # mdp_cliff.json has living_reward -1
+    # a single value (--living-reward) gives a single run, no selector
+    single = demo.run_mdp_variants({**params, "living_rewards": None, "living_reward": -2.0})
+    assert "variants" not in single and single["stats"]["living_reward"] == -2.0
+
+
+# =============================================================================
+# Demo maps for the parameter recap (mdp_living_noise.json, mdp_gamma.json)
+# =============================================================================
+LIVING_NOISE = str(ROOT / "mdp_living_noise.json")
+GAMMA_MAP = str(ROOT / "mdp_gamma.json")
+DEATH_JUMP = rules.Action(rules.Kind.JUMP, (8, 14))     # the 12-cell jump over the chasm
+
+
+def behaviour(path, horizon=300, **kw):
+    """Solve, then follow the policy EXACTLY (the full distribution, no sampling) for `horizon`
+    turns. Returns (kind, P(goal), P(death)) with kind one of:
+    'stays'  never reaches the goal and never dies   'safe'  reaches the goal, never dies
+    'risky'  some deaths, but under half             'death' dies more often than not."""
+    mdp = load_mdp(path, **kw)
+    policy = value_iteration(mdp, THETA, 100_000).policy
+    dist, p_goal, p_dead = {mdp.initial_state(): 1.0}, 0.0, 0.0
+    for _ in range(horizon):
+        nxt = {}
+        for s, p in dist.items():
+            for q, s2 in mdp.transitions(s, policy[s]):
+                if s2 == GOAL:
+                    p_goal += p * q
+                elif s2 == DEAD:
+                    p_dead += p * q
+                else:
+                    nxt[s2] = nxt.get(s2, 0.0) + p * q
+        dist = nxt
+    if p_goal + p_dead < 0.01:
+        kind = "stays"
+    elif p_dead < 0.005:
+        kind = "safe"
+    else:
+        kind = "risky" if p_dead < 0.5 else "death"
+    return kind, p_goal, p_dead
+
+
+def takes_death_jump(path, **kw):
+    mdp = load_mdp(path, **kw)
+    policy = value_iteration(mdp, THETA, 100_000).policy
+    s = mdp.initial_state()
+    for _ in range(5):                       # the jump comes after 2 walks
+        if policy[s] == DEATH_JUMP:
+            return True
+        s = mdp.intended(s, policy[s])
+    return False
+
+
+@pytest.mark.parametrize("living_reward, expected", [
+    (2, "stays"),      # very high: stays alive to keep collecting reward
+    (-0.2, "safe"),    # about 0: the long safe zigzag
+    (-1, "risky"),     # moderately negative: the stepping-stone lane
+    (-5, "death"),     # very negative: the 60% death jump
+])
+def test_living_reward_rows(living_reward, expected):
+    assert behaviour(LIVING_NOISE, living_reward=living_reward)[0] == expected
+    assert takes_death_jump(LIVING_NOISE, living_reward=living_reward) == (expected == "death")
+
+
+@pytest.mark.parametrize("noise, living_reward, expected", [
+    (0, -1, "safe"),      # very low: nothing fails, so the shortest route (the jump) is safe
+    (0.5, -1, "risky"),   # low: the risky jump is worth it
+    (2, -1, "safe"),      # high: avoids every deadly jump
+    (10, -1, "stays"),    # very high: every jump and the bars always fail, the goal is out of reach
+    (10, -3, "death"),    # ... and with a very negative living reward, dying beats waiting
+])
+def test_noise_rows(noise, living_reward, expected):
+    assert behaviour(LIVING_NOISE, noise=noise, living_reward=living_reward)[0] == expected
+    if noise < 1:
+        assert takes_death_jump(LIVING_NOISE, noise=noise, living_reward=living_reward)
+
+
+@pytest.mark.parametrize("gamma, living_reward, expected", [
+    (0.5, -1, "risky"),    # low: impatient, the short jump onto the goal
+    (0.99, -1, "safe"),    # high: patient, the safe detour
+    (0.5, 0, "risky"),
+    (0.9, 0, "safe"),      # with living reward 0 it is already patient at 0.9
+    (0.999, 0, "safe"),    # about 1 with living reward 0: finishes, the safe way
+    (0.99, 0.5, "stays"),  # about 1 with a positive living reward: never finishes
+])
+def test_gamma_rows(gamma, living_reward, expected):
+    assert behaviour(GAMMA_MAP, gamma=gamma, living_reward=living_reward, horizon=2000)[0] == expected
+
+
+def test_demo_presets_for_noise_and_gamma():
+    """--noises / --gammas (or the config's demo_noises / demo_gammas): one run per value."""
+    import demo
+    params = vars(demo.build_parser().parse_args(["mdp", "--config", GAMMA_MAP]))
+    data = demo.run_mdp_variants(params)               # mdp_gamma.json has demo_gammas
+    assert data["variants"][0]["name"] == "gamma"
+    assert [v["stats"]["gamma"] for v in data["variants"]] == [0.01, 0.5, 0.9, 0.99]
+    assert data["variant"] == 2                        # the config's own gamma, 0.9
+    params = vars(demo.build_parser().parse_args(["mdp", "--config", GAMMA_MAP, "--noises", "0", "2"]))
+    data = demo.run_mdp_variants(params)
+    assert [v["stats"]["noise"] for v in data["variants"]] == [0, 2]
+    # a single --gamma fixes gamma, so the config's demo_gammas are not used
+    params = vars(demo.build_parser().parse_args(["mdp", "--config", GAMMA_MAP, "--gamma", "0.5"]))
+    assert "variants" not in demo.run_mdp_variants(params)
